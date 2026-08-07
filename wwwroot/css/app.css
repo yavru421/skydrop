@@ -13,8 +13,10 @@ body, html {
     background-color: var(--bg-darker);
     color: var(--text-white);
     margin: 0;
+    padding-top: 38px;
+    box-sizing: border-box;
     font-family: system-ui, -apple-system, sans-serif;
-    min-height: 100vh;
+    height: 100vh;
     overflow-x: hidden;
     overscroll-behavior-y: none;
     -webkit-tap-highlight-color: transparent;
@@ -23,7 +25,7 @@ body, html {
 #app {
     display: flex;
     flex-direction: column;
-    min-height: 100vh;
+    height: calc(100vh - 38px);
     width: 100vw;
     overflow-x: hidden;
 }
@@ -35,7 +37,7 @@ body, html {
 .app-container {
     display: flex;
     flex-direction: column;
-    min-height: 100vh;
+    height: calc(100vh - 38px);
     width: 100vw;
     position: relative;
     overflow-x: hidden;

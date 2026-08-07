@@ -1,12 +1,11 @@
-name = "skydrop"
-main = "worker.js"
+name = "sky-drop"
 compatibility_date = "2024-05-26"
+main = "worker.js"
 
-[build]
-command = "bash build.sh"
+[[routes]]
+pattern = "skydrop.dondlingergc.com"
+custom_domain = true
 
 [assets]
-directory = "output/wwwroot"
+directory = "publish_temp/wwwroot"
 not_found_handling = "single-page-application"
-include = ["**/*"]
-

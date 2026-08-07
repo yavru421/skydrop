@@ -31,6 +31,15 @@ export default {
     }
 
     // Serve static frontend assets
-    return env.ASSETS.fetch(request);
+    try {
+      const isPage = url.pathname === "/" || url.pathname === "/index.html" || !url.pathname.includes(".");
+      if (isPage && request.method === "GET") {
+        const indexUrl = new URL("/index.html", request.url);
+        return await env.ASSETS.fetch(indexUrl);
+      }
+      return await env.ASSETS.fetch(request);
+    } catch (e) {
+      return new Response("Asset Not Found", { status: 404 });
+    }
   }
 };
