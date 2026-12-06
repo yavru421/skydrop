@@ -242,7 +242,6 @@
             });
         }
 
-        // Wait briefly for buffered tail to flush before batch-end control frame
         let guard = 0;
         while (conn.open && conn.dataChannel && conn.dataChannel.bufferedAmount > BUFFERED_LOW_WATER && guard < 150) {
             await waitForBufferDrain(conn);
@@ -319,7 +318,6 @@
                 }
 
                 if (data.type === 'file-start') {
-                    // Close any orphaned file cleanly before starting the next
                     if (this.currentFile && !this.currentFile.finalized) {
                         await this._abortCurrentFile();
                     }
@@ -331,7 +329,7 @@
                     if (expectedSize >= OPFS_THRESHOLD_BYTES && navigator.storage && typeof navigator.storage.getDirectory === 'function') {
                         try {
                             const root = await navigator.storage.getDirectory();
-                            opfsTempName = makeId('skydrop_rx_') + '.part';
+                            opfsTempName = makeId('loftlink_rx_') + '.part';
                             opfsHandle = await root.getFileHandle(opfsTempName, { create: true });
                             if (typeof opfsHandle.createWritable === 'function') {
                                 writable = await opfsHandle.createWritable();
@@ -386,7 +384,6 @@
                     return;
                 }
 
-                // Legacy single-file compatibility if an older cached tab talks to us
                 if (data.type === 'metadata') {
                     await this._processPacket({ type: 'batch-start', batchId: makeId('legacy_'), fileCount: 1, totalBytes: Number(data.size) || 0 });
                     await this._processPacket({ type: 'file-start', index: 0, name: data.name, size: Number(data.size) || 0, fileType: data.fileType });
@@ -396,7 +393,6 @@
                 return;
             }
 
-            // Binary chunk path: ONLY accept inside an active file state
             if (!this.currentFile || this.currentFile.finalized) {
                 return;
             }
@@ -458,7 +454,6 @@
                 this.callbacks.onGalleryChanged(this.getGalleryDtos());
             }
 
-            // Trigger immediate download automatically; stagger multi-file downloads cleanly while keeping Blob URLs intact in tray for iOS manual tap
             const autoIdx = this.batch ? (this.batch.completedFiles - 1) : 0;
             setTimeout(() => {
                 triggerDownloadUrl(entry.url, entry.name);
@@ -513,10 +508,9 @@
             for (const item of this.gallery) {
                 zip.file(item.name, item.blob);
             }
-            // STORE compression = 0ms CPU overhead for already compressed photos/videos
             const zipBlob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
             const zipUrl = URL.createObjectURL(zipBlob);
-            triggerDownloadUrl(zipUrl, `SkyDrop_Bundle_${Date.now()}.zip`);
+            triggerDownloadUrl(zipUrl, `LoftLink_Bundle_${Date.now()}.zip`);
             setTimeout(() => URL.revokeObjectURL(zipUrl), 60 * 1000);
             return true;
         }
@@ -526,7 +520,7 @@
             try {
                 const files = this.gallery.map(g => new File([g.blob], g.name, { type: g.fileType || 'application/octet-stream' }));
                 if (navigator.canShare && navigator.canShare({ files })) {
-                    await navigator.share({ files, title: 'SkyDrop Transfer' });
+                    await navigator.share({ files, title: 'LoftLink Transfer' });
                     return true;
                 }
             } catch (err) {
@@ -563,7 +557,7 @@
     }
 
     // =========================================================================
-    // 1. PEER-TO-PEER TUNNEL (1-TO-1)
+    // PEER-TO-PEER QUICK DROP TUNNEL (1-TO-1)
     // =========================================================================
     window.fileBridge = {
         peer: null,
@@ -581,6 +575,18 @@
             this._intentionalDispose = false;
             this.dotNetRef = dotNetRef;
             this.setupGlobalDragAndDrop();
+
+            if (window.loftlinkShareTarget && typeof window.loftlinkShareTarget.drainSharedFiles === 'function') {
+                try {
+                    const shared = await window.loftlinkShareTarget.drainSharedFiles();
+                    if (Array.isArray(shared) && shared.length > 0) {
+                        this.handleIncomingFiles(shared);
+                        if (window.location.search && window.location.search.includes('shared=')) {
+                            window.history.replaceState({}, document.title, window.location.pathname || '/');
+                        }
+                    }
+                } catch { }
+            }
 
             this.receiverSession = new ReceiverSession({
                 onProgress: (pct) => {
@@ -629,7 +635,6 @@
             });
 
             this.peer.on('disconnected', () => {
-                // Keep active DataConnection alive if WebRTC P2P is running; quietly reconnect signaling socket
                 console.warn('Signaling server socket disconnected; attempting background reconnect...');
                 if (this.peer && !this.peer.destroyed && !this._intentionalDispose) {
                     try { this.peer.reconnect(); } catch { }
@@ -880,397 +885,6 @@
             if (this.connection) {
                 try { this.connection.close(); } catch { }
                 this.connection = null;
-            }
-            if (this.peer) {
-                try { this.peer.destroy(); } catch { }
-                this.peer = null;
-            }
-            if (this.receiverSession) {
-                await this.receiverSession.dispose();
-                this.receiverSession = null;
-            }
-            this.dotNetRef = null;
-        }
-    };
-
-    // =========================================================================
-    // 2. PEER-TO-MULTIPEER SWARM HUB (1-TO-MANY)
-    // =========================================================================
-    window.multipeerBridge = {
-        peer: null,
-        bundleId: null,
-        dotNetRef: null,
-        stagedFiles: [],
-        connections: new Map(), // peerId -> { conn, peerId, label, status, progress, sending, completedCount }
-        receiverConn: null,
-        receiverSession: null,
-        completedTransfers: 0,
-        _intentionalDispose: false,
-        _memberCounter: 0,
-
-        setupFilePicker(elementId) {
-            const picker = document.getElementById(elementId);
-            if (!picker || picker.dataset.skydropMultiBound === '1') return;
-            picker.dataset.skydropMultiBound = '1';
-
-            picker.addEventListener('change', (e) => {
-                if (e.target.files && e.target.files.length > 0) {
-                    this.addStagedFiles(e.target.files);
-                    e.target.value = '';
-                }
-            });
-        },
-
-        triggerFilePicker(elementId) {
-            const el = document.getElementById(elementId);
-            if (el) el.click();
-        },
-
-        addStagedFiles(fileList) {
-            const added = Array.from(fileList || []);
-            if (added.length === 0) return;
-            this.stagedFiles.push(...added);
-            this._notifyStagedChanged();
-            // Push updated manifest if broadcast is already live
-            if (this.peer && this.peer.open) {
-                this._broadcastManifest();
-            }
-        },
-
-        clearStagedFiles() {
-            this.stagedFiles = [];
-            this._notifyStagedChanged();
-        },
-
-        _notifyStagedChanged() {
-            const count = this.stagedFiles.length;
-            const totalBytes = this.stagedFiles.reduce((sum, f) => sum + (f.size || 0), 0);
-            const fileNames = this.stagedFiles.map(f => f.name);
-            if (this.dotNetRef) {
-                this.dotNetRef.invokeMethodAsync('TriggerMultiStagedChanged', count, totalBytes, fileNames);
-            }
-        },
-
-        setHostDotNetRef(dotNetRef) {
-            this.dotNetRef = dotNetRef;
-        },
-
-        _buildManifestPayload() {
-            const totalBytes = this.stagedFiles.reduce((sum, f) => sum + (f.size || 0), 0);
-            return {
-                type: 'manifest',
-                bundleId: this.bundleId,
-                fileCount: this.stagedFiles.length,
-                totalBytes,
-                files: this.stagedFiles.map(f => ({
-                    name: f.name || 'file',
-                    size: f.size || 0,
-                    fileType: f.type || 'application/octet-stream'
-                }))
-            };
-        },
-
-        _broadcastManifest() {
-            const payload = this._buildManifestPayload();
-            for (const entry of this.connections.values()) {
-                if (entry.conn && entry.conn.open) {
-                    try { entry.conn.send(payload); } catch { }
-                }
-            }
-        },
-
-        _notifySwarmStatus() {
-            if (!this.dotNetRef) return;
-            const crew = Array.from(this.connections.values()).map(c => ({
-                peerId: c.peerId,
-                label: c.label,
-                status: c.status,
-                progress: c.progress
-            }));
-            this.dotNetRef.invokeMethodAsync('TriggerSwarmStatusChanged', crew.length, this.completedTransfers, crew);
-        },
-
-        async startBroadcast(dotNetRef) {
-            await this.dispose(true); // Preserve stagedFiles while starting broadcast
-            this._intentionalDispose = false;
-            this.dotNetRef = dotNetRef;
-
-            if (this.stagedFiles.length === 0) {
-                throw new Error('Select files before generating a group QR code.');
-            }
-
-            const iceServers = await getIceServers();
-            const tryOpenPeer = (attempt) => new Promise((resolve, reject) => {
-                const candidateId = makeId('beam-');
-                let peer;
-                try {
-                    peer = createPeer(candidateId, iceServers);
-                } catch (err) {
-                    reject(err);
-                    return;
-                }
-
-                let settled = false;
-                peer.on('open', (id) => {
-                    if (settled) return;
-                    settled = true;
-                    this.peer = peer;
-                    this.bundleId = id;
-                    this._attachBroadcasterHandlers(peer);
-                    resolve(id);
-                });
-
-                peer.on('error', (err) => {
-                    if (!settled && err && err.type === 'unavailable-id' && attempt < 3) {
-                        settled = true;
-                        try { peer.destroy(); } catch { }
-                        tryOpenPeer(attempt + 1).then(resolve, reject);
-                        return;
-                    }
-                    if (!settled) {
-                        settled = true;
-                        reject(new Error(err?.message || err?.type || 'Failed to open broadcast room'));
-                        return;
-                    }
-                    console.error('Multipeer host error:', err);
-                    if (this.dotNetRef) {
-                        this.dotNetRef.invokeMethodAsync('TriggerMultiError', err?.message || err?.type || 'Broadcast connection error');
-                    }
-                });
-            });
-
-            return await tryOpenPeer(0);
-        },
-
-        _attachBroadcasterHandlers(peer) {
-            peer.on('connection', (conn) => {
-                const peerId = conn.peer || makeId('crew_');
-                this._memberCounter++;
-                const entry = {
-                    conn,
-                    peerId,
-                    label: `Crew #${this._memberCounter}`,
-                    status: 'Connecting',
-                    progress: 0,
-                    sending: false
-                };
-                this.connections.set(peerId, entry);
-                this._notifySwarmStatus();
-
-                conn.on('open', () => {
-                    entry.status = 'Ready';
-                    entry.progress = 0;
-                    try {
-                        conn.send(this._buildManifestPayload());
-                    } catch { }
-                    this._notifySwarmStatus();
-                });
-
-                conn.on('data', (data) => {
-                    if (data && typeof data === 'object' && data.type === 'request-bundle') {
-                        this._pumpFilesToCrewMember(entry);
-                    }
-                });
-
-                conn.on('close', () => {
-                    this.connections.delete(peerId);
-                    this._notifySwarmStatus();
-                });
-
-                conn.on('error', (err) => {
-                    console.warn(`Crew connection error (${peerId}):`, err);
-                    entry.status = 'Error';
-                    this._notifySwarmStatus();
-                });
-            });
-
-            peer.on('disconnected', () => {
-                if (this.peer && !this.peer.destroyed && !this._intentionalDispose) {
-                    try { this.peer.reconnect(); } catch { }
-                }
-            });
-        },
-
-        async _pumpFilesToCrewMember(entry) {
-            if (!entry || !entry.conn || !entry.conn.open || entry.sending || this.stagedFiles.length === 0) {
-                return;
-            }
-            entry.sending = true;
-            entry.status = 'Beaming';
-            entry.progress = 0;
-            this._notifySwarmStatus();
-
-            const filesSnapshot = [...this.stagedFiles];
-            let lastUiPush = 0;
-
-            try {
-                const result = await sendBatchOverConnection(entry.conn, filesSnapshot, {
-                    onProgress: (pct) => {
-                        entry.progress = pct;
-                        const now = performance.now();
-                        if (pct === 100 || now - lastUiPush >= 120) {
-                            lastUiPush = now;
-                            this._notifySwarmStatus();
-                        }
-                    },
-                    shouldAbort: () => this._intentionalDispose || !entry.conn || !entry.conn.open
-                });
-
-                entry.sending = false;
-                entry.status = 'Done';
-                entry.progress = 100;
-                this.completedTransfers++;
-                this._notifySwarmStatus();
-
-                if (this.dotNetRef && result.fileCount > 0) {
-                    this.dotNetRef.invokeMethodAsync(
-                        'TriggerMultiSenderComplete',
-                        result.fileCount,
-                        result.totalBytes,
-                        result.durationMs,
-                        this.bundleId || ''
-                    );
-                }
-            } catch (err) {
-                console.warn(`Stream to ${entry.label} failed:`, err);
-                entry.sending = false;
-                entry.status = 'Interrupted';
-                this._notifySwarmStatus();
-            }
-        },
-
-        broadcastToAllConnected() {
-            for (const entry of this.connections.values()) {
-                if (entry.conn && entry.conn.open && !entry.sending) {
-                    this._pumpFilesToCrewMember(entry);
-                }
-            }
-        },
-
-        // --- RECEIVER SIDE ---
-        async joinBundle(dotNetRef, bundleId) {
-            await this.dispose(false);
-            this._intentionalDispose = false;
-            this.dotNetRef = dotNetRef;
-            this.bundleId = bundleId;
-
-            this.receiverSession = new ReceiverSession({
-                onProgress: (pct) => {
-                    if (this.dotNetRef) this.dotNetRef.invokeMethodAsync('TriggerMultiDownloadProgress', pct);
-                },
-                onGalleryChanged: (items) => {
-                    if (this.dotNetRef) this.dotNetRef.invokeMethodAsync('TriggerMultiReceivedFilesChanged', items);
-                },
-                onBatchComplete: ({ fileCount, totalBytes, durationMs }) => {
-                    if (this.dotNetRef) {
-                        this.dotNetRef.invokeMethodAsync('TriggerMultiDownloadComplete', fileCount, totalBytes, durationMs);
-                    }
-                },
-                onError: (msg) => {
-                    if (this.dotNetRef) this.dotNetRef.invokeMethodAsync('TriggerMultiError', msg);
-                }
-            });
-
-            const iceServers = await getIceServers();
-            try {
-                this.peer = createPeer(null, iceServers);
-            } catch (err) {
-                if (this.dotNetRef) this.dotNetRef.invokeMethodAsync('TriggerMultiError', 'Failed to initialize receiver WebRTC.');
-                return;
-            }
-
-            this.peer.on('open', () => {
-                if (this._intentionalDispose) return;
-                const conn = this.peer.connect(bundleId, {
-                    reliable: true,
-                    serialization: 'binary'
-                });
-                this.receiverConn = conn;
-
-                conn.on('open', () => {
-                    if (this.dotNetRef) this.dotNetRef.invokeMethodAsync('TriggerMultiReceiverConnected');
-                });
-
-                conn.on('data', (data) => {
-                    if (data && typeof data === 'object' && !isBinaryPayload(data) && data.type === 'manifest') {
-                        if (this.dotNetRef) {
-                            const files = Array.isArray(data.files) ? data.files : [];
-                            this.dotNetRef.invokeMethodAsync(
-                                'TriggerMultiManifest',
-                                Number(data.fileCount) || files.length,
-                                Number(data.totalBytes) || 0,
-                                files.map(f => f.name || 'file')
-                            );
-                        }
-                        return;
-                    }
-                    if (this.receiverSession) {
-                        this.receiverSession.enqueue(data);
-                    }
-                });
-
-                conn.on('close', () => {
-                    if (!this._intentionalDispose && this.dotNetRef) {
-                        this.dotNetRef.invokeMethodAsync('TriggerMultiError', 'Broadcast host disconnected before transfer completed.');
-                    }
-                });
-
-                conn.on('error', (err) => {
-                    if (this.dotNetRef) {
-                        this.dotNetRef.invokeMethodAsync('TriggerMultiError', err?.message || 'Host connection error.');
-                    }
-                });
-            });
-
-            this.peer.on('error', (err) => {
-                console.error('Multipeer receiver error:', err);
-                const msg = err && err.type === 'peer-unavailable'
-                    ? 'Broadcast room ended or host closed the QR screen.'
-                    : (err?.message || err?.type || 'Unable to reach broadcast host.');
-                if (this.dotNetRef) this.dotNetRef.invokeMethodAsync('TriggerMultiError', msg);
-            });
-        },
-
-        requestDownload() {
-            if (!this.receiverConn || !this.receiverConn.open) {
-                if (this.dotNetRef) {
-                    this.dotNetRef.invokeMethodAsync('TriggerMultiError', 'Not connected to broadcast host yet. Ask sender to keep QR open.');
-                }
-                return false;
-            }
-            this.receiverConn.send({ type: 'request-bundle' });
-            return true;
-        },
-
-        downloadReceivedFile(id) {
-            return this.receiverSession ? this.receiverSession.downloadItem(id) : false;
-        },
-
-        async downloadAllReceivedZip() {
-            return this.receiverSession ? await this.receiverSession.downloadAllAsZip() : false;
-        },
-
-        async shareReceivedFiles() {
-            return this.receiverSession ? await this.receiverSession.shareAll() : false;
-        },
-
-        async dispose(preserveStagedFiles) {
-            this._intentionalDispose = true;
-            if (!preserveStagedFiles) {
-                this.stagedFiles = [];
-            }
-            this.bundleId = null;
-            this.completedTransfers = 0;
-            this._memberCounter = 0;
-
-            for (const entry of this.connections.values()) {
-                try { entry.conn.close(); } catch { }
-            }
-            this.connections.clear();
-
-            if (this.receiverConn) {
-                try { this.receiverConn.close(); } catch { }
-                this.receiverConn = null;
             }
             if (this.peer) {
                 try { this.peer.destroy(); } catch { }

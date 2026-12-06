@@ -356,6 +356,7 @@ export class AuthDO extends DurableObject {
     const path = url.pathname;
     const isHttps = url.protocol === "https:";
     const checkoutUrl = this.env.GUMROAD_CHECKOUT_URL || "https://snaptempo.gumroad.com/l/loftlink-unlimited";
+    const annualCheckoutUrl = this.env.GUMROAD_ANNUAL_CHECKOUT_URL || "https://snaptempo.gumroad.com/l/loftlink-annual";
 
     // Internal session check for Worker WS upgrade / Fleet API
     if (path === "/internal/validate-session" && request.method === "GET") {
@@ -398,7 +399,7 @@ export class AuthDO extends DurableObject {
     if (path === "/api/auth/me" && request.method === "GET") {
       const session = await this.resolveSession(request);
       if (!session) {
-        return json({ authenticated: false, checkoutUrl });
+        return json({ authenticated: false, checkoutUrl, annualCheckoutUrl });
       }
       const devices = this.getUserDevices(session.user.id);
       const currentDevice = devices.find((d) => d.id === session.deviceId) || null;
@@ -408,6 +409,7 @@ export class AuthDO extends DurableObject {
         currentDevice,
         devices,
         checkoutUrl,
+        annualCheckoutUrl,
       });
     }
 
@@ -491,6 +493,7 @@ export class AuthDO extends DurableObject {
           currentDevice,
           devices,
           checkoutUrl,
+          annualCheckoutUrl,
         },
         200,
         { "Set-Cookie": cookie }
@@ -559,6 +562,7 @@ export class AuthDO extends DurableObject {
           currentDevice,
           devices,
           checkoutUrl,
+          annualCheckoutUrl,
         },
         200,
         { "Set-Cookie": cookie }
@@ -784,6 +788,7 @@ export class AuthDO extends DurableObject {
           currentDevice,
           devices,
           checkoutUrl,
+          annualCheckoutUrl,
         },
         200,
         { "Set-Cookie": cookie }
@@ -812,7 +817,9 @@ export class AuthDO extends DurableObject {
       }
 
       const productId = (this.env.GUMROAD_PRODUCT_ID || "").trim();
-      if (!productId) {
+      const annualProd = (this.env.GUMROAD_ANNUAL_PRODUCT_ID || "72UsgsFhhOgzxpkclE30QA==").trim();
+      const candidateProductIds = [productId, annualProd].filter(Boolean);
+      if (candidateProductIds.length === 0) {
         return json({ error: "Gumroad product ID is not configured yet on this server." }, 503);
       }
 
@@ -824,17 +831,25 @@ export class AuthDO extends DurableObject {
         return json({ error: "This license key is already bound to another LoftLink account." }, 409);
       }
 
-      const form = new URLSearchParams();
-      form.set("product_id", productId);
-      form.set("license_key", licenseKey);
-      form.set("increment_uses_count", "false");
+      let verifyData = null;
+      for (const pid of candidateProductIds) {
+        const form = new URLSearchParams();
+        form.set("product_id", pid);
+        form.set("license_key", licenseKey);
+        form.set("increment_uses_count", "false");
 
-      const verifyRes = await fetch("https://api.gumroad.com/v2/licenses/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: form.toString(),
-      });
-      const verifyData = await verifyRes.json();
+        const verifyRes = await fetch("https://api.gumroad.com/v2/licenses/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: form.toString(),
+        });
+        const candidateData = await verifyRes.json();
+        if (candidateData?.success) {
+          verifyData = candidateData;
+          break;
+        }
+        verifyData = candidateData;
+      }
       const purchase = verifyData?.purchase || {};
       const active =
         Boolean(verifyData?.success) &&
@@ -881,8 +896,10 @@ export class AuthDO extends DurableObject {
       const subId = String(params.subscription_id || "").trim() || null;
 
       const expectedProd = (this.env.GUMROAD_PRODUCT_ID || "").trim();
+      const annualProd = (this.env.GUMROAD_ANNUAL_PRODUCT_ID || "72UsgsFhhOgzxpkclE30QA==").trim();
       const proProd = (this.env.GUMROAD_PRO_PRODUCT_ID || "").trim();
-      if (expectedProd && productId !== expectedProd && (!proProd || productId !== proProd)) {
+      const allowedProducts = new Set([expectedProd, annualProd, proProd].filter(Boolean));
+      if (allowedProducts.size > 0 && !allowedProducts.has(productId)) {
         return json({ ok: true, ignored: "product_mismatch" });
       }
 
@@ -1199,6 +1216,39 @@ export class AuthDO extends DurableObject {
         return json({
           ok: true,
           user: { id: user.id, email: user.email, displayName: user.display_name, tier },
+        });
+      }
+
+      // POST /api/admin/reset-password — Operator-assisted password recovery (revokes old sessions)
+      if (path === "/api/admin/reset-password" && request.method === "POST") {
+        let body;
+        try {
+          body = await request.json();
+        } catch {
+          return json({ error: "Invalid JSON" }, 400);
+        }
+        const newPassword = String(body.newPassword || "");
+        if (newPassword.length < 6 || newPassword.length > 128) {
+          return json({ error: "newPassword must be 6-128 characters." }, 400);
+        }
+        let rows = [];
+        if (body.userId) {
+          rows = this.sql.exec(`SELECT id, email, display_name FROM users WHERE id = ?`, String(body.userId)).toArray();
+        } else if (body.email) {
+          rows = this.sql.exec(`SELECT id, email, display_name FROM users WHERE email = ?`, normalizeEmail(body.email)).toArray();
+        }
+        if (rows.length === 0) {
+          return json({ error: "User not found." }, 404);
+        }
+        const user = rows[0];
+        const newHash = await hashPassword(newPassword);
+        this.sql.exec(`UPDATE users SET password_hash = ? WHERE id = ?`, newHash, user.id);
+        this.sql.exec(`DELETE FROM sessions WHERE user_id = ?`, user.id);
+        this.clearFailedAttempts(`login:email:${user.email}`);
+        return json({
+          ok: true,
+          user: { id: user.id, email: user.email, displayName: user.display_name },
+          sessionsRevoked: true,
         });
       }
 

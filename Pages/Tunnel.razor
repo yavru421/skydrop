@@ -31,7 +31,10 @@
         <div class="home-state">
             <header class="app-header">
                 <button class="btn-back-modes" @onclick="HandleBack" title="Back to Modes">← Modes</button>
-                <h1>LoftLink • Quick Drop</h1>
+                <div class="tunnel-brand-title">
+                    <img src="icon.svg?v=20261206d" alt="" class="tunnel-logo-icon" />
+                    <h1>Quick Drop</h1>
+                </div>
                 <button class="btn-help" @onclick="ToggleHelp" title="How to use">?</button>
             </header>
 
@@ -116,15 +119,25 @@
                 </div>
                 
                 <div class="receiver-ready-box">
-                    <div class="ready-icon">📥</div>
-                    <div class="ready-title">Ready to Receive</div>
-                    <p class="ready-desc">Incoming files will download automatically onto this device.</p>
+                    <div class="ready-icon">@(LastReceivedCount > 0 ? "✅" : "📥")</div>
+                    <div class="ready-title">@(LastReceivedCount > 0 ? $"Received {LastReceivedCount} file{(LastReceivedCount == 1 ? "" : "s")}" : "Ready to Receive")</div>
+                    <p class="ready-desc">
+                        @(LastReceivedCount > 0
+                            ? $"{FormatBytes(LastReceivedBytes)} saved directly to this device. Ready for more drops."
+                            : "Incoming files will download automatically onto this device.")
+                    </p>
                 </div>
 
                 <div class="receiver-actions">
                     <span class="receiver-sub-label">Want to send files back?</span>
                     <label for="receiverFilePicker" class="btn btn-secondary">Select Files to Send</label>
                     <input type="file" id="receiverFilePicker" multiple style="display: none;" />
+                </div>
+
+                <div class="viral-fleet-promo">
+                    <div class="viral-promo-eyebrow">⚡ DAILY IPHONE ↔ WINDOWS BRIDGE</div>
+                    <div class="viral-promo-text">Move photos &amp; videos between your devices every day? Pair once for Push-to-Wake &amp; auto <strong>.HEIC → .JPG</strong>.</div>
+                    <a class="viral-promo-btn" href="/peers">Pair Your Own Fleet Free →</a>
                 </div>
 
                 <button class="btn-disconnect" @onclick="Disconnect">Disconnect</button>
@@ -196,6 +209,8 @@
     private bool IsReceiverMode { get; set; } = false;
     private int StagedFilesCount { get; set; } = 0;
     private long StagedFilesBytes { get; set; } = 0;
+    private int LastReceivedCount { get; set; } = 0;
+    private long LastReceivedBytes { get; set; } = 0;
     private List<string> StagedFileNames { get; set; } = new();
     private string? StatusErrorMessage { get; set; }
     private List<string> RecentPeers { get; set; } = new();
@@ -364,8 +379,8 @@
         await InvokeAsync(StateHasChanged);
         
         await Task.Delay(100);
-        // QR Code points to root URL with ?join= (100% backward compatible and universal!)
-        var joinUrl = $"https://skydrop.dondlingergc.com/?join={peerId}";
+        var baseUri = NavManager.BaseUri.TrimEnd('/');
+        var joinUrl = $"{baseUri}/?join={Uri.EscapeDataString(peerId)}";
         await JSRuntime.InvokeVoidAsync("zlaInterop.generateQR", "qrcode-container", joinUrl);
 
         try
@@ -447,6 +462,11 @@
     {
         CurrentState = AppState.Connected;
         TransferProgress = 0;
+        if (string.Equals(role, "receiver", StringComparison.OrdinalIgnoreCase) && fileCount > 0)
+        {
+            LastReceivedCount += fileCount;
+            LastReceivedBytes += totalBytes;
+        }
         await InvokeAsync(StateHasChanged);
 
         try

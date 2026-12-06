@@ -631,6 +631,21 @@
       this.intentionalClose = false;
       this._bindWakeListeners();
       this._connectWs();
+      await this.consumeSharedToBasket();
+    },
+
+    async consumeSharedToBasket() {
+      try {
+        if (window.loftlinkShareTarget && typeof window.loftlinkShareTarget.drainSharedFiles === "function") {
+          const shared = await window.loftlinkShareTarget.drainSharedFiles();
+          if (Array.isArray(shared) && shared.length > 0) {
+            this.addFilesToBasket(shared);
+            this.scrubQueryString();
+            return shared.length;
+          }
+        }
+      } catch { }
+      return 0;
     },
 
     _bindWakeListeners() {

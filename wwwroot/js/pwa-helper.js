@@ -1,84 +1,76 @@
 (function () {
     'use strict';
 
-
-    // 2. Request persistent storage defensively for iOS 7-day eviction
+    // 1. Request persistent storage defensively for iOS 7-day eviction
     if (navigator.storage && navigator.storage.persist) {
-        navigator.storage.persist().then(granted => {
-            if (granted) {
-                console.log("Storage will not be cleared except by explicit user action");
-            } else {
-                console.log("Storage may be cleared by the UA under storage pressure.");
-            }
-        });
+        navigator.storage.persist().catch(function () {});
     }
 
-    // 3. Register service worker
+    // 2. Register service worker
     if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('service-worker.js', { updateViaCache: 'none' }).then(registration => {
-            registration.onupdatefound = () => {
-                const installingWorker = registration.installing;
-                if (installingWorker == null) {
-                    return;
-                }
-                installingWorker.onstatechange = () => {
-                    if (installingWorker.state === 'installed') {
-                        if (navigator.serviceWorker.controller) {
-                            // A new service worker has been installed and is ready to take over.
-                            console.log('New or updated content is available. Please refresh the page to update.');
-                        }
-                    }
-                };
-            };
-        }).catch(err => {
+        navigator.serviceWorker.register('service-worker.js', { updateViaCache: 'none' }).catch(function (err) {
             console.error('Service worker registration failed:', err);
         });
     }
 
-    // 4. High-speed blob transmission stream bypass framework
-    window.shotStackSaver = {
-        saveAndDownloadFile: function (filename, byteBase64) {
-            try {
-                // Convert base64 to byte array
-                const byteCharacters = atob(byteBase64);
-                const byteNumbers = new Array(byteCharacters.length);
-                for (let i = 0; i < byteCharacters.length; i++) {
-                    byteNumbers[i] = byteCharacters.charCodeAt(i);
+    // 3. Drain PWA Web Share Target files queued by Service Worker into IndexedDB
+    window.loftlinkShareTarget = {
+        drainSharedFiles: function () {
+            return new Promise(function (resolve) {
+                if (!('indexedDB' in window)) {
+                    resolve([]);
+                    return;
                 }
-                const byteArray = new Uint8Array(byteNumbers);
-                
-                // Create File object for sharing
-                const file = new File([byteArray], filename, { type: 'application/pdf' });
-                
-                // Use Web Share API if supported (critical for mobile PWA standalone mode)
-                if (navigator.canShare && navigator.canShare({ files: [file] })) {
-                    navigator.share({
-                        files: [file],
-                        title: 'ShotStack Studio PDF',
-                        text: 'Your compiled PDF document is ready.'
-                    }).catch(err => {
-                        console.log('User canceled or share failed, falling back to download:', err);
-                        window.shotStackSaver.triggerFallbackDownload(filename, byteArray);
-                    });
-                } else {
-                    window.shotStackSaver.triggerFallbackDownload(filename, byteArray);
+                try {
+                    const req = indexedDB.open('SkyDropSharedDB', 1);
+                    req.onupgradeneeded = function (e) {
+                        const db = e.target.result;
+                        if (!db.objectStoreNames.contains('SharedFiles')) {
+                            db.createObjectStore('SharedFiles', { keyPath: 'id' });
+                        }
+                    };
+                    req.onsuccess = function (e) {
+                        const db = e.target.result;
+                        if (!db.objectStoreNames.contains('SharedFiles')) {
+                            db.close();
+                            resolve([]);
+                            return;
+                        }
+                        const tx = db.transaction('SharedFiles', 'readwrite');
+                        const store = tx.objectStore('SharedFiles');
+                        const getAllReq = store.getAll();
+                        getAllReq.onsuccess = function () {
+                            const records = Array.isArray(getAllReq.result) ? getAllReq.result : [];
+                            store.clear();
+                            const files = [];
+                            for (let i = 0; i < records.length; i++) {
+                                const rec = records[i];
+                                if (rec && rec.blob) {
+                                    try {
+                                        const f = rec.blob instanceof File
+                                            ? rec.blob
+                                            : new File([rec.blob], rec.name || ('shared_' + (i + 1)), { type: rec.type || 'application/octet-stream' });
+                                        files.push(f);
+                                    } catch { }
+                                }
+                            }
+                            tx.oncomplete = function () {
+                                db.close();
+                                resolve(files);
+                            };
+                        };
+                        getAllReq.onerror = function () {
+                            db.close();
+                            resolve([]);
+                        };
+                    };
+                    req.onerror = function () {
+                        resolve([]);
+                    };
+                } catch {
+                    resolve([]);
                 }
-            } catch (error) {
-                console.error('File saving failed:', error);
-            }
-        },
-        triggerFallbackDownload: function (filename, byteArray) {
-            const blob = new Blob([byteArray], { type: 'application/pdf' });
-            const url = URL.createObjectURL(blob);
-            
-            const link = document.createElement('a');
-            link.download = filename;
-            link.href = url;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            
-            setTimeout(() => URL.revokeObjectURL(url), 2000);
+            });
         }
     };
 })();

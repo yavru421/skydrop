@@ -11,6 +11,7 @@
             <div class="topbar-left">
                 <button class="btn-ghost" @onclick="HandleBack" title="Back to Modes">← Modes</button>
                 <div class="brand-lockup">
+                    <img src="icon.svg?v=20261206d" alt="" class="topbar-logo-icon" />
                     <span class="brand-name">LoftLink</span>
                     <span class="brand-pill">FLEET</span>
                 </div>
@@ -226,7 +227,10 @@
                                 </div>
                                 <div class="quota-actions">
                                     <a class="btn-upgrade" href="@Auth.CheckoutUrl" target="_blank" rel="noopener noreferrer">
-                                        ⚡ Go Unlimited ($4/mo)
+                                        ⚡ $4/mo
+                                    </a>
+                                    <a class="btn-upgrade-annual" href="@Auth.AnnualCheckoutUrl" target="_blank" rel="noopener noreferrer">
+                                        🔥 $29/yr (Save 40%)
                                     </a>
                                     <button class="btn-link-subtle" @onclick="() => ShowLicenseBox = !ShowLicenseBox">
                                         @(ShowLicenseBox ? "Hide License" : "Have a license key?")
@@ -678,7 +682,8 @@
                         <div class="settings-btn-row">
                             @if (!Auth.IsUnlimited && !Auth.IsFounder)
                             {
-                                <a class="btn-upgrade" href="@Auth.CheckoutUrl" target="_blank" rel="noopener noreferrer">⚡ Upgrade ($4/mo)</a>
+                                <a class="btn-upgrade" href="@Auth.CheckoutUrl" target="_blank" rel="noopener noreferrer">⚡ $4/mo</a>
+                                <a class="btn-upgrade-annual" href="@Auth.AnnualCheckoutUrl" target="_blank" rel="noopener noreferrer">🔥 $29/yr (Save 40%)</a>
                             }
                             <a class="btn-chip-muted btn-link-chip" href="https://app.gumroad.com/subscriptions" target="_blank" rel="noopener noreferrer">Manage / Cancel on Gumroad ↗</a>
                         </div>

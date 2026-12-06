@@ -20,6 +20,27 @@
 /css/*
   Cache-Control: public, max-age=0, must-revalidate
 
+/icon.svg
+  Cache-Control: public, max-age=3600, must-revalidate
+
+/favicon.png
+  Cache-Control: public, max-age=3600, must-revalidate
+
+/apple-touch-icon.png
+  Cache-Control: public, max-age=3600, must-revalidate
+
+/icon-192.png
+  Cache-Control: public, max-age=3600, must-revalidate
+
+/icon-512.png
+  Cache-Control: public, max-age=3600, must-revalidate
+
+/og-card.png
+  Cache-Control: public, max-age=3600, must-revalidate
+
+/manifest.webmanifest
+  Cache-Control: public, max-age=0, must-revalidate
+
 /service-worker.js
   Cache-Control: no-cache, no-store, must-revalidate
 

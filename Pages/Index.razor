@@ -23,6 +23,7 @@ else
             <!-- Top Account Bar -->
             <div class="account-bar">
                 <div class="account-bar-brand">
+                    <img src="icon.svg?v=20261206d" alt="" class="mini-logo-icon" />
                     <span class="mini-logo">LoftLink</span>
                     <span class="mini-tag">v3.0</span>
                 </div>
@@ -52,6 +53,7 @@ else
 
             <header class="app-header gateway-header">
                 <div class="brand-row">
+                    <img src="icon.svg?v=20261206d" alt="LoftLink" class="hero-logo-mark" />
                     <h1>LoftLink</h1>
                     <span class="version-badge">v3.0</span>
                 </div>
@@ -80,7 +82,7 @@ else
                         <li><span>✔</span> 1-tap QR pairing (no typing passwords on phone)</li>
                         <li><span>✔</span> Direct LAN Wi-Fi WebRTC (0 bytes through servers)</li>
                         <li><span>✔</span> In-flight iPhone HEIC → JPEG/PNG/WebP convert</li>
-                        <li><span>✔</span> 3 GB/mo free • Unlimited ($4/mo) anytime</li>
+                        <li><span>✔</span> 3 GB/mo free • Unlimited ($4/mo or $29/yr)</li>
                     </ul>
 
                     <button class="btn btn-secondary btn-select-mode fleet-btn" @onclick="GoToPersistentPeers" @onclick:stopPropagation="true">
@@ -146,8 +148,8 @@ else
                     {
                         <ul class="info-modal-list">
                             <li><strong>Free Tier:</strong> Quick Drop (1-on-1 Tunnel) is free and login-free. Persistent Device Fleet includes 3 GB/month free.</li>
-                            <li><strong>LoftLink Unlimited ($4/month):</strong> Billed monthly via Gumroad with automatic activation when using the same email (or via Gumroad license key). Cancel anytime at <a href="https://app.gumroad.com/subscriptions" target="_blank" rel="noopener noreferrer">app.gumroad.com/subscriptions</a>.</li>
-                            <li><strong>Refunds &amp; Support:</strong> If something doesn't work on your setup, email <a href="mailto:johndondlinger21@gmail.com?subject=LoftLink%20Support">johndondlinger21@gmail.com</a> for fast help or a refund.</li>
+                            <li><strong>LoftLink Unlimited ($4/month or $29/year):</strong> Billed via Gumroad with automatic activation when using the same email (or via Gumroad license key). Cancel anytime at <a href="https://app.gumroad.com/subscriptions" target="_blank" rel="noopener noreferrer">app.gumroad.com/subscriptions</a>.</li>
+                            <li><strong>30-Day Money-Back Guarantee &amp; Support:</strong> Covered by a 30-day refund policy. If something doesn't work on your setup, email <a href="mailto:johndondlinger21@gmail.com?subject=LoftLink%20Support">johndondlinger21@gmail.com</a> for fast help or a full refund.</li>
                             <li><strong>Acceptable Use:</strong> LoftLink is provided as-is for lawful personal and professional file transfers between your own devices or consenting peers.</li>
                         </ul>
                     }
@@ -186,6 +188,14 @@ else
         {
             PendingQrLoginCode = qrCode;
             CurrentView = ViewMode.PersistentPeers;
+            return;
+        }
+
+        // Fast-path bypass: PWA Web Share Target (?shared=true) -> Basket if signed in, else Quick Drop
+        if (uri.Query.Contains("shared=true", StringComparison.OrdinalIgnoreCase))
+        {
+            await Auth.RefreshSessionAsync(includeQuota: false);
+            CurrentView = Auth.IsAuthenticated ? ViewMode.PersistentPeers : ViewMode.Tunnel;
             return;
         }
 

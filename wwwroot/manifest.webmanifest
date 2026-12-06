@@ -5,10 +5,16 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#090a0f",
-  "theme_color": "#090a0f",
+  "background_color": "#06080d",
+  "theme_color": "#06080d",
   "prefer_related_applications": false,
   "icons": [
+    {
+      "src": "icon.svg",
+      "type": "image/svg+xml",
+      "sizes": "any",
+      "purpose": "any"
+    },
     {
       "src": "icon-512.png",
       "type": "image/png",
@@ -18,7 +24,8 @@
     {
       "src": "icon-192.png",
       "type": "image/png",
-      "sizes": "192x192"
+      "sizes": "192x192",
+      "purpose": "any"
     }
   ],
   "description": "LoftLink — Direct Local Wi-Fi P2P Device Fleet & Instant Encrypted File Transfer.",
@@ -32,8 +39,21 @@
       "url": "url",
       "files": [
         {
-          "name": "images",
-          "accept": ["image/jpeg", "image/png", "image/webp"]
+          "name": "files",
+          "accept": [
+            "image/*",
+            "video/*",
+            "audio/*",
+            "application/pdf",
+            "application/zip",
+            ".heic",
+            ".heif",
+            ".mov",
+            ".mp4",
+            ".mkv",
+            ".pdf",
+            ".zip"
+          ]
         }
       ]
     }

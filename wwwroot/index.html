@@ -4,50 +4,53 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>LoftLink — Direct Local Wi-Fi File Transfer &amp; Persistent Device Fleet</title>
-    <meta name="description" content="Beam photos, videos, and multi-GB files directly between your PC, iPhone, and iPad over local Wi-Fi. Zero cloud storage, 1-tap QR pairing, push-to-wake alerts, and login-free Quick Drop." />
-    <meta name="theme-color" content="#090a0f" />
+    <meta name="description" content="Beam photos, videos, and multi-GB files directly between your Windows PC, Mac, iPhone, iPad, and Android over local Wi-Fi. Zero cloud storage, 1-tap QR pairing, iPhone push-to-wake Basket, and auto .HEIC to .JPG conversion." />
+    <meta name="theme-color" content="#06080d" />
     <link rel="canonical" href="https://loftlink.dondlingergc.com/" />
 
     <!-- OpenGraph / Social Preview -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="LoftLink" />
-    <meta property="og:title" content="LoftLink — Direct Local Wi-Fi File Transfer &amp; Device Fleet" />
-    <meta property="og:description" content="Direct local Wi-Fi P2P file transfer across your PC, iPhone, and iPad. Zero cloud storage, 1-tap QR pairing, push-to-wake Transfer Basket, and login-free Quick Drop." />
+    <meta property="og:title" content="LoftLink — AirDrop-Speed Bridge for iPhone, iPad &amp; Windows PC" />
+    <meta property="og:description" content="Direct local Wi-Fi P2P file transfer with zero cloud storage. Pair once via QR, stage files in your PC Transfer Basket, wake your sleeping iPhone with 1 tap, and auto-convert .HEIC to .JPG." />
     <meta property="og:url" content="https://loftlink.dondlingergc.com/" />
-    <meta property="og:image" content="https://loftlink.dondlingergc.com/icon-512.png" />
-    <meta name="twitter:card" content="summary" />
-    <meta name="twitter:title" content="LoftLink — Direct Local Wi-Fi File Transfer" />
-    <meta name="twitter:description" content="Beam photos, videos, and multi-GB files directly over local Wi-Fi. Zero cloud storage, 1-tap QR pairing, and push-to-wake." />
-    <meta name="twitter:image" content="https://loftlink.dondlingergc.com/icon-512.png" />
+    <meta property="og:image" content="https://loftlink.dondlingergc.com/og-card.png?v=20261206d" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="LoftLink — Direct Local Wi-Fi File Transfer for iPhone &amp; Windows" />
+    <meta name="twitter:description" content="Zero cloud uploads. 1-tap QR pairing, PC Transfer Basket with iPhone Push-to-Wake, OPFS multi-GB streaming, and in-flight .HEIC to .JPG conversion." />
+    <meta name="twitter:image" content="https://loftlink.dondlingergc.com/og-card.png?v=20261206d" />
 
     <script type="importmap"></script>
     <base href="/" />
-    
+
     <!-- Apple PWA Standalone Mode Tags -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="LoftLink" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <link rel="apple-touch-icon" href="icon-192.png" />
-    
-    <link rel="stylesheet" href="css/app.css?v=20261206b" />
-    <link rel="icon" type="image/png" href="icon-192.png" />
-    <link href="skydrop.styles.css?v=20261206b" rel="stylesheet" />
-    <link href="manifest.webmanifest" rel="manifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=20261206d" />
+
+    <link rel="icon" type="image/svg+xml" href="icon.svg?v=20261206d" />
+    <link rel="alternate icon" type="image/png" href="favicon.png?v=20261206d" />
+    <link rel="stylesheet" href="css/app.css?v=20261206d" />
+    <link href="skydrop.styles.css?v=20261206d" rel="stylesheet" />
+    <link href="manifest.webmanifest?v=20261206d" rel="manifest" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; connect-src 'self' https: wss: wss://*.peerjs.com https://*.peerjs.com https://rtc.live.cloudflare.com; worker-src 'self' blob:;" />
     <script src="js/peerjs.min.js"></script>
     <script src="js/jszip.min.js"></script>
     <script src="js/qrious.min.js"></script>
     <script src="js/html5-qrcode.min.js"></script>
-    <script src="js/file-bridge.js?v=20261116"></script>
-    <script src="js/fleet-bridge.js?v=20261206c"></script>
-    <script src="js/pwa-helper.js?v=20261116"></script>
-    <script src="js/zla-interop.js?v=20261116"></script>
+    <script src="js/pwa-helper.js?v=20261206d"></script>
+    <script src="js/file-bridge.js?v=20261206d"></script>
+    <script src="js/fleet-bridge.js?v=20261206d"></script>
+    <script src="js/zla-interop.js?v=20261206d"></script>
 </head>
 <body>
     <div id="app">
-        <div class="shotstack-loader">
-            <div class="spinner"></div>
-            <span class="loading-text">Initializing LoftLink...</span>
+        <div class="loftlink-loader">
+            <img src="icon.svg?v=20261206d" alt="LoftLink" class="loader-logo" />
+            <span class="loading-text">Initializing LoftLink…</span>
             <div class="progress-bar-container">
                 <div class="progress-bar-fill" style="width: var(--blazor-load-percentage, 0%)"></div>
             </div>
@@ -56,7 +59,7 @@
                     content: var(--blazor-load-percentage-text, "0") "%";
                 }
             </style>
-            <span class="progress-text">Loading... </span>
+            <span class="progress-text">Loading </span>
         </div>
     </div>
 

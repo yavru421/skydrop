@@ -44,6 +44,7 @@ namespace sky_drop.Services
         public DeviceDto? CurrentDevice { get; set; }
         public List<DeviceDto>? Devices { get; set; }
         public string? CheckoutUrl { get; set; }
+        public string? AnnualCheckoutUrl { get; set; }
         public string? Error { get; set; }
     }
 
@@ -90,6 +91,7 @@ namespace sky_drop.Services
         public List<DeviceDto> Devices { get; private set; } = new();
         public QuotaSnapshotDto? Quota { get; private set; }
         public string CheckoutUrl { get; private set; } = "https://snaptempo.gumroad.com/l/loftlink-unlimited";
+        public string AnnualCheckoutUrl { get; private set; } = "https://snaptempo.gumroad.com/l/loftlink-annual";
 
         public bool IsAuthenticated => CurrentUser != null && CurrentDevice != null;
         public bool IsFounder => CurrentUser != null && CurrentUser.Tier == "founder";
@@ -124,6 +126,10 @@ namespace sky_drop.Services
             if (!string.IsNullOrWhiteSpace(dto.CheckoutUrl))
             {
                 CheckoutUrl = dto.CheckoutUrl;
+            }
+            if (!string.IsNullOrWhiteSpace(dto.AnnualCheckoutUrl))
+            {
+                AnnualCheckoutUrl = dto.AnnualCheckoutUrl;
             }
 
             if (dto.Authenticated && dto.User != null)

@@ -40,6 +40,14 @@
     gap: 0.5rem;
 }
 
+.topbar-logo-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    display: block;
+    box-shadow: 0 3px 10px rgba(56, 189, 248, 0.22);
+}
+
 .brand-name {
     font-size: 1.45rem;
     font-weight: 800;
@@ -809,6 +817,26 @@
     padding: 6px 12px;
     border-radius: 999px;
     box-shadow: 0 4px 12px rgba(22, 163, 74, 0.3);
+}
+
+.btn-upgrade-annual {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    text-decoration: none;
+    background: linear-gradient(135deg, #0284c7, #2563eb);
+    border: 1px solid rgba(125, 211, 252, 0.4);
+    color: #fff;
+    font-size: 0.8rem;
+    font-weight: 700;
+    padding: 6px 12px;
+    border-radius: 999px;
+    box-shadow: 0 4px 14px rgba(14, 165, 233, 0.32);
+}
+
+.btn-upgrade:hover,
+.btn-upgrade-annual:hover {
+    filter: brightness(1.08);
 }
 
 .quota-bar-track {

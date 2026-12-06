@@ -5,8 +5,8 @@ self.addEventListener('fetch', event => {
         event.respondWith((async () => {
             try {
                 const formData = await event.request.formData();
-                const files = formData.getAll('images');
-                if (files && files.length > 0) {
+                const files = [...formData.getAll('files'), ...formData.getAll('images')].filter(f => f && typeof f.size === 'number');
+                if (files.length > 0) {
                     await new Promise((resolve, reject) => {
                         const request = indexedDB.open('SkyDropSharedDB', 1);
                         request.onupgradeneeded = (e) => {
