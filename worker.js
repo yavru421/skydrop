@@ -817,7 +817,7 @@ export class AuthDO extends DurableObject {
       }
 
       const productId = (this.env.GUMROAD_PRODUCT_ID || "").trim();
-      const annualProd = (this.env.GUMROAD_ANNUAL_PRODUCT_ID || "72UsgsFhhOgzxpkclE30QA==").trim();
+      const annualProd = (this.env.GUMROAD_ANNUAL_PRODUCT_ID || "").trim();
       const candidateProductIds = [productId, annualProd].filter(Boolean);
       if (candidateProductIds.length === 0) {
         return json({ error: "Gumroad product ID is not configured yet on this server." }, 503);
@@ -896,7 +896,7 @@ export class AuthDO extends DurableObject {
       const subId = String(params.subscription_id || "").trim() || null;
 
       const expectedProd = (this.env.GUMROAD_PRODUCT_ID || "").trim();
-      const annualProd = (this.env.GUMROAD_ANNUAL_PRODUCT_ID || "72UsgsFhhOgzxpkclE30QA==").trim();
+      const annualProd = (this.env.GUMROAD_ANNUAL_PRODUCT_ID || "").trim();
       const proProd = (this.env.GUMROAD_PRO_PRODUCT_ID || "").trim();
       const allowedProducts = new Set([expectedProd, annualProd, proProd].filter(Boolean));
       if (allowedProducts.size > 0 && !allowedProducts.has(productId)) {

@@ -20,7 +20,6 @@ run_worker_first = ["/*", "!/_framework/*", "!/js/*", "!/css/*"]
 FREE_MONTHLY_QUOTA_BYTES = "3221225472"
 GUMROAD_CHECKOUT_URL = "https://snaptempo.gumroad.com/l/loftlink-unlimited"
 GUMROAD_ANNUAL_CHECKOUT_URL = "https://snaptempo.gumroad.com/l/loftlink-annual"
-GUMROAD_ANNUAL_PRODUCT_ID = "72UsgsFhhOgzxpkclE30QA=="
 
 [[d1_databases]]
 binding = "DB"
