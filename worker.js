@@ -57,6 +57,54 @@ function getClientIp(request) {
   return request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For") || "unknown";
 }
 
+const ALLOWED_ORIGIN_HOSTS = new Set([
+  "loftlink.dondlingergc.com",
+  "skydrop.dondlingergc.com",
+  "localhost",
+  "127.0.0.1",
+]);
+
+const ALLOWED_TELEMETRY_EVENTS = new Set([
+  "gateway_view",
+  "mode_select",
+  "tunnel_created",
+  "tunnel_connected",
+  "receiver_join_attempt",
+  "transfer_complete",
+  "multipeer_hub_open",
+  "multipeer_qr_generated",
+  "multipeer_receiver_scan",
+  "multipeer_download_started",
+  "fleet_transfer_complete",
+]);
+
+function isAllowedBrowserOrigin(request) {
+  const secFetchSite = (request.headers.get("Sec-Fetch-Site") || "").toLowerCase();
+  if (secFetchSite === "same-origin") return true;
+  const raw = request.headers.get("Origin") || request.headers.get("Referer");
+  if (!raw) return false;
+  try {
+    const u = new URL(raw);
+    return ALLOWED_ORIGIN_HOSTS.has(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function passesCsrfCheck(request) {
+  if (request.method === "GET" || request.method === "HEAD" || request.method === "OPTIONS") {
+    return true;
+  }
+  const origin = request.headers.get("Origin");
+  if (!origin) return true;
+  try {
+    const u = new URL(origin);
+    return ALLOWED_ORIGIN_HOSTS.has(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
 // ============================================================================
 // AuthDO — Global SQLite Durable Object for Accounts, Devices & Gumroad Billing
 // ============================================================================
@@ -123,6 +171,14 @@ export class AuthDO extends DurableObject {
         updated_at TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS pending_entitlements (
+        email TEXT PRIMARY KEY,
+        tier TEXT NOT NULL,
+        gumroad_subscription_id TEXT,
+        gumroad_license_key TEXT,
+        updated_at TEXT NOT NULL
+      );
+
       CREATE INDEX IF NOT EXISTS idx_devices_user ON devices(user_id, last_seen_at DESC);
       CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
       CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);
@@ -165,6 +221,13 @@ export class AuthDO extends DurableObject {
 
   clearFailedAttempts(key) {
     this.sql.exec(`DELETE FROM login_attempts WHERE key = ?`, key);
+  }
+
+  consumeRateLimit(key, maxAttempts = 20, windowMs = 15 * 60 * 1000) {
+    const check = this.checkRateLimit(key, maxAttempts, windowMs);
+    if (!check.allowed) return check;
+    this.recordFailedAttempt(key, windowMs);
+    return { allowed: true };
   }
 
   async resolveSession(request) {
@@ -288,6 +351,32 @@ export class AuthDO extends DurableObject {
       });
     }
 
+    // Internal IP rate-limit guard for Worker edge endpoints (e.g. /api/turn)
+    if (path === "/internal/rate-limit" && request.method === "POST") {
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return json({ allowed: false }, 400);
+      }
+      const key = String(body.key || "").slice(0, 120);
+      const maxAttempts = Math.max(1, Math.min(500, Number(body.maxAttempts) || 20));
+      const windowMs = Math.max(1000, Math.min(3600000, Number(body.windowMs) || 15 * 60 * 1000));
+      if (!key) return json({ allowed: false }, 400);
+      const res = this.consumeRateLimit(key, maxAttempts, windowMs);
+      return json(res, res.allowed ? 200 : 429);
+    }
+
+    // CSRF Origin check for mutating cookie-authenticated browser routes (excludes webhooks/admin)
+    if (
+      !path.startsWith("/api/webhooks/") &&
+      !path.startsWith("/api/admin/") &&
+      !path.startsWith("/internal/") &&
+      !passesCsrfCheck(request)
+    ) {
+      return json({ error: "Cross-origin request blocked." }, 403);
+    }
+
     // GET /api/auth/me
     if (path === "/api/auth/me" && request.method === "GET") {
       const session = await this.resolveSession(request);
@@ -339,16 +428,35 @@ export class AuthDO extends DurableObject {
       const passwordHash = await hashPassword(password);
       const nowIso = new Date().toISOString();
 
+      // Auto-claim any pre-signup Gumroad purchase matching this email
+      const pendingRows = this.sql
+        .exec(
+          `SELECT tier, gumroad_subscription_id, gumroad_license_key FROM pending_entitlements WHERE email = ?`,
+          email
+        )
+        .toArray();
+      const initialTier = pendingRows.length > 0 ? pendingRows[0].tier : "free";
+      const pendingSubId = pendingRows.length > 0 ? pendingRows[0].gumroad_subscription_id : null;
+      const pendingLicenseKey = pendingRows.length > 0 ? pendingRows[0].gumroad_license_key : null;
+
       this.sql.exec(
-        `INSERT INTO users (id, email, email_verified, display_name, password_hash, tier, created_at, last_seen_at)
-         VALUES (?, ?, 0, ?, ?, 'free', ?, ?)`,
+        `INSERT INTO users (id, email, email_verified, display_name, password_hash, tier, gumroad_subscription_id, gumroad_license_key, created_at, last_seen_at)
+         VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
         userId,
         email,
         displayName,
         passwordHash,
+        initialTier,
+        pendingSubId,
+        pendingLicenseKey,
         nowIso,
         nowIso
       );
+
+      if (pendingRows.length > 0) {
+        this.sql.exec(`DELETE FROM pending_entitlements WHERE email = ?`, email);
+        await this.syncTierToFleet(userId, initialTier);
+      }
 
       const { deviceId, cookie } = await this.createDeviceSession(
         userId,
@@ -362,7 +470,7 @@ export class AuthDO extends DurableObject {
       return json(
         {
           authenticated: true,
-          user: { id: userId, email, displayName, tier: "free", emailVerified: false, createdAt: nowIso },
+          user: { id: userId, email, displayName, tier: initialTier, emailVerified: false, createdAt: nowIso },
           currentDevice,
           devices,
           checkoutUrl,
@@ -446,6 +554,80 @@ export class AuthDO extends DurableObject {
       if (session) {
         this.sql.exec(`DELETE FROM sessions WHERE token_hash = ?`, session.tokenHash);
       }
+      return json(
+        { ok: true },
+        200,
+        { "Set-Cookie": buildClearSessionCookie(isHttps) }
+      );
+    }
+
+    // POST /api/auth/change-password — Authenticated password update + revoke other sessions
+    if (path === "/api/auth/change-password" && request.method === "POST") {
+      const session = await this.resolveSession(request);
+      if (!session) return json({ error: "Unauthorized" }, 401);
+
+      const rl = this.checkRateLimit(`chpwd:${session.user.id}`, 5, 15 * 60 * 1000);
+      if (!rl.allowed) {
+        return json({ error: `Too many password attempts. Try again in ${rl.retrySec}s.` }, 429);
+      }
+
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return json({ error: "Invalid JSON payload." }, 400);
+      }
+      const currentPassword = String(body.currentPassword || "");
+      const newPassword = String(body.newPassword || "");
+      if (newPassword.length < 6 || newPassword.length > 128) {
+        return json({ error: "New password must be at least 6 characters." }, 400);
+      }
+
+      const rows = this.sql.exec(`SELECT password_hash FROM users WHERE id = ?`, session.user.id).toArray();
+      if (rows.length === 0) return json({ error: "Account not found." }, 404);
+      const valid = await verifyPassword(currentPassword, rows[0].password_hash);
+      if (!valid) {
+        this.recordFailedAttempt(`chpwd:${session.user.id}`);
+        return json({ error: "Current password is incorrect." }, 401);
+      }
+
+      this.clearFailedAttempts(`chpwd:${session.user.id}`);
+      const newHash = await hashPassword(newPassword);
+      this.sql.exec(`UPDATE users SET password_hash = ? WHERE id = ?`, newHash, session.user.id);
+      this.sql.exec(
+        `DELETE FROM sessions WHERE user_id = ? AND token_hash != ?`,
+        session.user.id,
+        session.tokenHash
+      );
+      return json({ ok: true });
+    }
+
+    // POST /api/auth/delete-account — Self-service full account erasure
+    if (path === "/api/auth/delete-account" && request.method === "POST") {
+      const session = await this.resolveSession(request);
+      if (!session) return json({ error: "Unauthorized" }, 401);
+
+      let body;
+      try {
+        body = await request.json();
+      } catch {
+        return json({ error: "Invalid JSON payload." }, 400);
+      }
+      const password = String(body.password || "");
+      const rows = this.sql.exec(`SELECT password_hash, email FROM users WHERE id = ?`, session.user.id).toArray();
+      if (rows.length === 0) return json({ error: "Account not found." }, 404);
+      const valid = await verifyPassword(password, rows[0].password_hash);
+      if (!valid) {
+        return json({ error: "Password is incorrect." }, 401);
+      }
+
+      this.sql.exec(`DELETE FROM sessions WHERE user_id = ?`, session.user.id);
+      this.sql.exec(`DELETE FROM push_subscriptions WHERE user_id = ?`, session.user.id);
+      this.sql.exec(`DELETE FROM devices WHERE user_id = ?`, session.user.id);
+      this.sql.exec(`DELETE FROM qr_logins WHERE user_id = ?`, session.user.id);
+      this.sql.exec(`DELETE FROM pending_entitlements WHERE email = ?`, rows[0].email);
+      this.sql.exec(`DELETE FROM users WHERE id = ?`, session.user.id);
+
       return json(
         { ok: true },
         200,
@@ -665,15 +847,6 @@ export class AuthDO extends DurableObject {
         return json({ ok: true, ignored: "product_mismatch" });
       }
 
-      const rows = this.sql.exec(`SELECT id, tier FROM users WHERE email = ?`, email).toArray();
-      if (rows.length === 0) {
-        return json({ ok: true, note: "user_not_registered_yet" });
-      }
-      const userId = rows[0].id;
-      if (rows[0].tier === "founder") {
-        return json({ ok: true, userId, tier: "founder", note: "founder_tier_protected" });
-      }
-
       let newTier = null;
       if (resourceName === "sale" || resourceName === "subscription_restarted") {
         newTier = proProd && productId === proProd ? "pro" : "unlimited";
@@ -686,6 +859,31 @@ export class AuthDO extends DurableObject {
         newTier = "free";
       }
 
+      const rows = this.sql.exec(`SELECT id, tier FROM users WHERE email = ?`, email).toArray();
+      if (rows.length === 0) {
+        if (newTier === "free") {
+          this.sql.exec(`DELETE FROM pending_entitlements WHERE email = ?`, email);
+          return json({ ok: true, note: "pending_entitlement_cleared" });
+        }
+        if (newTier) {
+          this.sql.exec(
+            `INSERT OR REPLACE INTO pending_entitlements (email, tier, gumroad_subscription_id, gumroad_license_key, updated_at)
+             VALUES (?, ?, ?, ?, ?)`,
+            email,
+            newTier,
+            subId,
+            licenseKey,
+            new Date().toISOString()
+          );
+          return json({ ok: true, note: "pending_entitlement_saved", tier: newTier });
+        }
+        return json({ ok: true, note: "user_not_registered_yet" });
+      }
+      const userId = rows[0].id;
+      if (rows[0].tier === "founder") {
+        return json({ ok: true, userId, tier: "founder", note: "founder_tier_protected" });
+      }
+
       if (newTier) {
         this.sql.exec(
           `UPDATE users SET tier = ?, gumroad_subscription_id = COALESCE(?, gumroad_subscription_id), gumroad_license_key = COALESCE(?, gumroad_license_key) WHERE id = ?`,
@@ -694,6 +892,7 @@ export class AuthDO extends DurableObject {
           licenseKey,
           userId
         );
+        this.sql.exec(`DELETE FROM pending_entitlements WHERE email = ?`, email);
         await this.syncTierToFleet(userId, newTier);
       }
 
@@ -1242,6 +1441,9 @@ export default {
 
     // 2. Per-User Fleet Routes -> Validate HttpOnly Cookie in AuthDO, then route to FleetDO(userId)
     if (url.pathname.startsWith("/api/fleet/")) {
+      if (!passesCsrfCheck(request)) {
+        return json({ error: "Cross-origin request blocked." }, 403);
+      }
       const authStub = env.AUTH_DO.get(env.AUTH_DO.idFromName("global"));
       const authRes = await authStub.fetch("https://auth.internal/internal/validate-session", {
         method: "GET",
@@ -1270,6 +1472,21 @@ export default {
     // 3. Cloudflare TURN ICE Credentials Relay (Used strictly by Quick Drop 1-on-1 Tunnel)
     if (url.pathname === "/api/turn") {
       try {
+        if (!isAllowedBrowserOrigin(request)) {
+          return json({ error: "Forbidden origin" }, 403);
+        }
+
+        const ip = getClientIp(request);
+        const authStub = env.AUTH_DO.get(env.AUTH_DO.idFromName("global"));
+        const rlRes = await authStub.fetch("https://auth.internal/internal/rate-limit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ key: `turn:ip:${ip}`, maxAttempts: 20, windowMs: 15 * 60 * 1000 }),
+        });
+        if (!rlRes.ok) {
+          return json({ error: "Too many TURN credential requests. Please wait a few minutes." }, 429);
+        }
+
         const token = (env.TURN_API_TOKEN || "").trim();
         if (!token) {
           return json({ iceServers: [], warning: "TURN_API_TOKEN secret not set; using STUN only" }, 200);
@@ -1282,7 +1499,7 @@ export default {
               Authorization: `Bearer ${token}`,
               "Content-Type": "application/json",
             },
-            body: JSON.stringify({ ttl: 86400 }),
+            body: JSON.stringify({ ttl: 3600 }),
           }
         );
 
@@ -1291,7 +1508,7 @@ export default {
         }
 
         const data = await turnResponse.json();
-        return json(data, 200, { "Access-Control-Allow-Origin": "*" });
+        return json(data, 200);
       } catch (e) {
         return json({ error: e.message }, 500);
       }
@@ -1300,11 +1517,24 @@ export default {
     // 4. Cloudflare D1 Edge Telemetry Beacon Ingestion
     if (url.pathname === "/api/telemetry" && request.method === "POST") {
       try {
+        if (!isAllowedBrowserOrigin(request)) {
+          return json({ error: "Forbidden origin" }, 403);
+        }
         if (!env.DB) {
           return json({ warning: "D1 binding DB not attached" }, 200);
         }
 
-        const data = await request.json();
+        const rawBody = await request.text();
+        if (!rawBody || rawBody.length > 8192) {
+          return json({ error: "Payload too large" }, 413);
+        }
+
+        const data = JSON.parse(rawBody);
+        const eventType = String(data.event_type || "").trim();
+        if (!ALLOWED_TELEMETRY_EVENTS.has(eventType)) {
+          return json({ error: "Unsupported event_type" }, 400);
+        }
+
         const city = request.cf?.city || "Unknown";
         const country = request.cf?.country || "XX";
         const colo = request.cf?.colo || "UNKNOWN";
@@ -1329,23 +1559,23 @@ export default {
           .bind(
             eventId,
             timestamp,
-            data.session_id || null,
-            data.event_type || "unknown",
-            data.mode || null,
-            data.peer_id || null,
-            parseInt(data.file_count, 10) || 0,
-            parseInt(data.total_bytes, 10) || 0,
-            parseInt(data.duration_ms, 10) || 0,
+            data.session_id ? String(data.session_id).slice(0, 80) : null,
+            eventType,
+            data.mode ? String(data.mode).slice(0, 40) : null,
+            data.peer_id ? String(data.peer_id).slice(0, 80) : null,
+            Math.max(0, parseInt(data.file_count, 10) || 0),
+            Math.max(0, parseInt(data.total_bytes, 10) || 0),
+            Math.max(0, parseInt(data.duration_ms, 10) || 0),
             ua.substring(0, 255),
             country,
             city,
             colo,
             ipHash,
-            data.metadata ? (typeof data.metadata === "string" ? data.metadata : JSON.stringify(data.metadata)) : null
+            data.metadata ? (typeof data.metadata === "string" ? data.metadata.slice(0, 1024) : JSON.stringify(data.metadata).slice(0, 1024)) : null
           )
           .run();
 
-        return json({ success: true, event_id: eventId }, 200, { "Access-Control-Allow-Origin": "*" });
+        return json({ success: true, event_id: eventId }, 200);
       } catch (err) {
         return json({ error: err.message }, 500);
       }

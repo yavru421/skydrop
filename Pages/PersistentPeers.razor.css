@@ -1396,3 +1396,97 @@
     gap: 0.6rem;
     flex-wrap: wrap;
 }
+
+.modal-card-wide {
+    max-width: 480px;
+    max-height: 90vh;
+    overflow-y: auto;
+}
+
+.help-steps-list {
+    margin: 0;
+    padding-left: 1.2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    font-size: 0.86rem;
+    line-height: 1.48;
+    color: #cbd5e1;
+}
+
+.modal-footer-links {
+    display: flex;
+    justify-content: center;
+    gap: 0.6rem;
+    padding-top: 0.7rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    font-size: 0.8rem;
+}
+
+.modal-footer-links a,
+.auth-support-line a {
+    color: #38bdf8;
+    text-decoration: none;
+}
+
+.modal-footer-links a:hover,
+.auth-support-line a:hover {
+    text-decoration: underline;
+}
+
+.auth-support-line {
+    margin-top: 0.55rem;
+    text-align: center;
+    font-size: 0.8rem;
+    color: #94a3b8;
+}
+
+.settings-section {
+    padding-top: 0.8rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.settings-section h4 {
+    margin: 0;
+    font-size: 0.92rem;
+    color: #f8fafc;
+}
+
+.settings-danger h4 {
+    color: #fca5a5;
+}
+
+.settings-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+}
+
+.settings-form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.settings-btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.btn-link-chip {
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+}
+
+.muted-text-sm {
+    margin: 0;
+    font-size: 0.78rem;
+    color: #94a3b8;
+    line-height: 1.4;
+}

@@ -420,5 +420,50 @@ namespace sky_drop.Services
                 return new AuthActionResult { Success = false, Error = ex.Message };
             }
         }
+
+        public async Task<AuthActionResult> ChangePasswordAsync(string currentPassword, string newPassword)
+        {
+            try
+            {
+                using var res = await SendSameOriginAsync(HttpMethod.Post, "/api/auth/change-password", new
+                {
+                    currentPassword,
+                    newPassword
+                });
+                var dto = await res.Content.ReadFromJsonAsync<DeviceMutationResponseDto>(JsonOpts);
+                if (!res.IsSuccessStatusCode || dto == null || !dto.Ok)
+                {
+                    return new AuthActionResult { Success = false, Error = dto?.Error ?? "Could not update password." };
+                }
+                return new AuthActionResult { Success = true };
+            }
+            catch (Exception ex)
+            {
+                return new AuthActionResult { Success = false, Error = ex.Message };
+            }
+        }
+
+        public async Task<AuthActionResult> DeleteAccountAsync(string password)
+        {
+            try
+            {
+                using var res = await SendSameOriginAsync(HttpMethod.Post, "/api/auth/delete-account", new
+                {
+                    password
+                });
+                var dto = await res.Content.ReadFromJsonAsync<DeviceMutationResponseDto>(JsonOpts);
+                if (!res.IsSuccessStatusCode || dto == null || !dto.Ok)
+                {
+                    return new AuthActionResult { Success = false, Error = dto?.Error ?? "Could not delete account." };
+                }
+                ClearLocalState();
+                OnAuthStateChanged?.Invoke();
+                return new AuthActionResult { Success = true };
+            }
+            catch (Exception ex)
+            {
+                return new AuthActionResult { Success = false, Error = ex.Message };
+            }
+        }
     }
 }

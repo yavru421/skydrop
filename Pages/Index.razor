@@ -111,9 +111,49 @@ else
             </div>
 
             <footer class="gateway-footer">
-                <span>LoftLink • Direct WebRTC DataChannel, OPFS Disk Streaming &amp; Cloudflare Hibernating Edge Signaling</span>
+                <div>LoftLink • Direct WebRTC DataChannel, OPFS Disk Streaming &amp; Cloudflare Hibernating Edge Signaling</div>
+                <div class="footer-links">
+                    <button type="button" class="footer-link-btn" @onclick='() => ActiveInfoModal = "privacy"'>Privacy &amp; Security</button>
+                    <span>•</span>
+                    <button type="button" class="footer-link-btn" @onclick='() => ActiveInfoModal = "terms"'>Terms &amp; Refunds</button>
+                    <span>•</span>
+                    <a class="footer-link" href="https://app.gumroad.com/subscriptions" target="_blank" rel="noopener noreferrer">Manage Subscription</a>
+                    <span>•</span>
+                    <a class="footer-link" href="mailto:johndondlinger21@gmail.com?subject=LoftLink%20Support">Support</a>
+                </div>
             </footer>
         </div>
+
+        @if (!string.IsNullOrEmpty(ActiveInfoModal))
+        {
+            <div class="info-modal-backdrop" @onclick="() => ActiveInfoModal = null">
+                <div class="info-modal-card" @onclick:stopPropagation="true">
+                    <div class="info-modal-header">
+                        <h3>@(ActiveInfoModal == "privacy" ? "🔒 Privacy & Security" : "📄 Terms & Refunds")</h3>
+                        <button type="button" class="info-modal-close" @onclick="() => ActiveInfoModal = null">✕</button>
+                    </div>
+
+                    @if (ActiveInfoModal == "privacy")
+                    {
+                        <ul class="info-modal-list">
+                            <li><strong>Zero Cloud File Storage:</strong> Your photos, videos, and files transfer directly device-to-device over encrypted WebRTC DataChannels (DTLS 1.2/1.3). Zero file bytes are stored on our servers.</li>
+                            <li><strong>Local Wi-Fi First:</strong> Persistent Device Fleet uses direct LAN Wi-Fi WebRTC with zero TURN relay. Quick Drop uses Cloudflare TURN only when cellular/CGNAT traversal is required.</li>
+                            <li><strong>Minimal Account Data:</strong> Creating a Fleet account stores only your email, salted PBKDF2-SHA256 password hash, device names, monthly byte counter, and optional Web Push endpoints inside Cloudflare Durable Object SQLite.</li>
+                            <li><strong>Full Control:</strong> You can revoke any device, change your password, or permanently delete your entire account anytime inside <strong>My Fleet → Account</strong>.</li>
+                        </ul>
+                    }
+                    else
+                    {
+                        <ul class="info-modal-list">
+                            <li><strong>Free Tier:</strong> Quick Drop (1-on-1 Tunnel) is free and login-free. Persistent Device Fleet includes 3 GB/month free.</li>
+                            <li><strong>LoftLink Unlimited ($4/month):</strong> Billed monthly via Gumroad with automatic activation when using the same email (or via Gumroad license key). Cancel anytime at <a href="https://app.gumroad.com/subscriptions" target="_blank" rel="noopener noreferrer">app.gumroad.com/subscriptions</a>.</li>
+                            <li><strong>Refunds &amp; Support:</strong> If something doesn't work on your setup, email <a href="mailto:johndondlinger21@gmail.com?subject=LoftLink%20Support">johndondlinger21@gmail.com</a> for fast help or a refund.</li>
+                            <li><strong>Acceptable Use:</strong> LoftLink is provided as-is for lawful personal and professional file transfers between your own devices or consenting peers.</li>
+                        </ul>
+                    }
+                </div>
+            </div>
+        }
     </div>
 }
 
@@ -127,6 +167,7 @@ else
 
     private ViewMode CurrentView { get; set; } = ViewMode.Gateway;
     private string? PendingQrLoginCode { get; set; }
+    private string? ActiveInfoModal { get; set; }
 
     protected override async Task OnInitializedAsync()
     {

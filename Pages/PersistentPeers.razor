@@ -15,16 +15,18 @@
                     <span class="brand-pill">FLEET</span>
                 </div>
             </div>
-            @if (Auth.IsAuthenticated && Auth.CurrentUser != null)
-            {
-                <div class="topbar-right">
+            <div class="topbar-right">
+                @if (Auth.IsAuthenticated && Auth.CurrentUser != null)
+                {
                     <span class="tier-chip @(Auth.IsFounder ? "tier-founder" : Auth.IsUnlimited ? "tier-unlimited" : "tier-free")">
                         @(Auth.IsFounder ? "👑 FOUNDER FOREVER" : Auth.CurrentUser.Tier == "pro" ? "⚡ PRO" : Auth.IsUnlimited ? "⚡ UNLIMITED" : "FREE TIER")
                     </span>
                     <span class="user-email-chip" title="@Auth.CurrentUser.Email">@Auth.CurrentUser.Email</span>
+                    <button class="btn-ghost btn-sm" @onclick="OpenAccountModal" title="Account settings, password &amp; billing">⚙️ Account</button>
                     <button class="btn-ghost btn-sm" @onclick="HandleLogout">Sign Out</button>
-                </div>
-            }
+                }
+                <button class="btn-ghost btn-sm" @onclick="() => ShowHelpModal = true" title="iPhone Push Setup &amp; Help">?</button>
+            </div>
         </header>
 
         @if (!string.IsNullOrEmpty(ErrorMessage))
@@ -130,6 +132,12 @@
                     <span>•</span>
                     <span>💸 0 Bytes Cloud Storage</span>
                 </div>
+                @if (!IsSignUpMode)
+                {
+                    <div class="auth-support-line">
+                        Forgot password? <a href="mailto:johndondlinger21@gmail.com?subject=LoftLink%20Password%20Reset">Email support</a> for recovery.
+                    </div>
+                }
             </div>
         }
         else
@@ -611,6 +619,107 @@
             </div>
         </div>
     }
+
+    <!-- iPhone Push-to-Wake & Help Modal -->
+    @if (ShowHelpModal)
+    {
+        <div class="modal-backdrop" @onclick="() => ShowHelpModal = false">
+            <div class="modal-card modal-card-wide" @onclick:stopPropagation="true">
+                <div class="modal-header">
+                    <div>
+                        <span class="modal-eyebrow">SETUP &amp; FAQ</span>
+                        <h3>iPhone Push-to-Wake &amp; Fleet Guide</h3>
+                    </div>
+                    <button class="btn-icon-close" @onclick="() => ShowHelpModal = false">✕</button>
+                </div>
+
+                <ol class="help-steps-list">
+                    <li><strong>Pair Devices in 1 Tap:</strong> Sign in on your PC, tap <strong>+ Add Device (1-Tap QR)</strong>, and scan the code with your phone camera.</li>
+                    <li><strong>Enable iPhone Push-to-Wake:</strong> On iOS Safari, tap the <strong>Share</strong> icon (⬆️) → <strong>Add to Home Screen</strong>. Open LoftLink from that Home Screen icon, then tap <strong>🔔 Enable Push Alerts</strong>.</li>
+                    <li><strong>Use Transfer Basket:</strong> Drop files into the Transfer Basket on your PC anytime. When your phone is asleep, tap <strong>Wake &amp; Send</strong> — tapping the push notification opens LoftLink and auto-transfers over local Wi-Fi.</li>
+                    <li><strong>Zero Cloud Storage:</strong> All transfers stream directly over your local Wi-Fi via encrypted WebRTC DTLS. Keep both devices on the same Wi-Fi network for LAN speed.</li>
+                </ol>
+
+                <div class="modal-footer-links">
+                    <a href="https://app.gumroad.com/subscriptions" target="_blank" rel="noopener noreferrer">Manage Subscription</a>
+                    <span>•</span>
+                    <a href="mailto:johndondlinger21@gmail.com?subject=LoftLink%20Support">Email Support</a>
+                </div>
+            </div>
+        </div>
+    }
+
+    <!-- Account Settings Modal -->
+    @if (ShowAccountModal && Auth.IsAuthenticated && Auth.CurrentUser != null)
+    {
+        <div class="modal-backdrop" @onclick="CloseAccountModal">
+            <div class="modal-card modal-card-wide" @onclick:stopPropagation="true">
+                <div class="modal-header">
+                    <div>
+                        <span class="modal-eyebrow">ACCOUNT &amp; SECURITY</span>
+                        <h3>@Auth.CurrentUser.Email</h3>
+                    </div>
+                    <button class="btn-icon-close" @onclick="CloseAccountModal">✕</button>
+                </div>
+
+                @if (!string.IsNullOrEmpty(AccountModalError))
+                {
+                    <div class="alert-banner alert-error"><span>⚠️ @AccountModalError</span></div>
+                }
+                @if (!string.IsNullOrEmpty(AccountModalSuccess))
+                {
+                    <div class="alert-banner alert-success"><span>✅ @AccountModalSuccess</span></div>
+                }
+
+                <div class="settings-section">
+                    <h4>Subscription &amp; Billing</h4>
+                    <div class="settings-row">
+                        <span class="muted-text">Current plan: <strong>@Auth.CurrentUser.Tier.ToUpperInvariant()</strong></span>
+                        <div class="settings-btn-row">
+                            @if (!Auth.IsUnlimited && !Auth.IsFounder)
+                            {
+                                <a class="btn-upgrade" href="@Auth.CheckoutUrl" target="_blank" rel="noopener noreferrer">⚡ Upgrade ($4/mo)</a>
+                            }
+                            <a class="btn-chip-muted btn-link-chip" href="https://app.gumroad.com/subscriptions" target="_blank" rel="noopener noreferrer">Manage / Cancel on Gumroad ↗</a>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="settings-section">
+                    <h4>Change Password</h4>
+                    <p class="muted-text-sm">Updating your password signs out other devices for security.</p>
+                    <div class="settings-form">
+                        <input type="password" class="text-input" placeholder="Current password" autocomplete="current-password" @bind="CurrentPasswordInput" />
+                        <input type="password" class="text-input" placeholder="New password (6+ characters)" autocomplete="new-password" @bind="NewPasswordInput" />
+                        <button type="button" class="btn-chip-accent" disabled="@IsSavingPassword" @onclick="HandleChangePassword">
+                            @(IsSavingPassword ? "Updating…" : "Update Password")
+                        </button>
+                    </div>
+                </div>
+
+                <div class="settings-section settings-danger">
+                    <h4>Delete Account</h4>
+                    <p class="muted-text-sm">Permanently removes your account, devices, sessions, and push subscriptions. (Cancel active Gumroad billing separately first.)</p>
+                    @if (!ShowDeleteConfirm)
+                    {
+                        <button type="button" class="btn-danger-sm" @onclick="() => ShowDeleteConfirm = true">Delete My Account…</button>
+                    }
+                    else
+                    {
+                        <div class="settings-form">
+                            <input type="password" class="text-input" placeholder="Confirm password to permanently delete" autocomplete="current-password" @bind="DeletePasswordInput" />
+                            <div class="settings-btn-row">
+                                <button type="button" class="btn-danger-sm" disabled="@IsDeletingAccount" @onclick="HandleDeleteAccount">
+                                    @(IsDeletingAccount ? "Deleting…" : "Confirm Permanent Delete")
+                                </button>
+                                <button type="button" class="btn-chip-muted" @onclick="() => { ShowDeleteConfirm = false; DeletePasswordInput = string.Empty; }">Cancel</button>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    }
 </div>
 
 @code {
@@ -649,6 +758,16 @@
     private string? ConfirmRemovePeerId;
 
     private bool ShowQrModal = false;
+    private bool ShowHelpModal = false;
+    private bool ShowAccountModal = false;
+    private string? AccountModalError;
+    private string? AccountModalSuccess;
+    private string CurrentPasswordInput = "";
+    private string NewPasswordInput = "";
+    private bool IsSavingPassword = false;
+    private bool ShowDeleteConfirm = false;
+    private string DeletePasswordInput = "";
+    private bool IsDeletingAccount = false;
     private bool IsGeneratingQr = false;
     private string QrPairingUrl = "";
     private bool QrCopied = false;
@@ -1230,6 +1349,83 @@
             ErrorMessage = msg;
             StateHasChanged();
         });
+    }
+
+    private void OpenAccountModal()
+    {
+        AccountModalError = null;
+        AccountModalSuccess = null;
+        CurrentPasswordInput = "";
+        NewPasswordInput = "";
+        DeletePasswordInput = "";
+        ShowDeleteConfirm = false;
+        ShowAccountModal = true;
+    }
+
+    private void CloseAccountModal()
+    {
+        ShowAccountModal = false;
+        CurrentPasswordInput = "";
+        NewPasswordInput = "";
+        DeletePasswordInput = "";
+        ShowDeleteConfirm = false;
+    }
+
+    private async Task HandleChangePassword()
+    {
+        AccountModalError = null;
+        AccountModalSuccess = null;
+        if (string.IsNullOrEmpty(CurrentPasswordInput) || NewPasswordInput.Length < 6)
+        {
+            AccountModalError = "Enter your current password and a new password of at least 6 characters.";
+            return;
+        }
+        IsSavingPassword = true;
+        StateHasChanged();
+        var res = await Auth.ChangePasswordAsync(CurrentPasswordInput, NewPasswordInput);
+        IsSavingPassword = false;
+        if (res.Success)
+        {
+            CurrentPasswordInput = "";
+            NewPasswordInput = "";
+            AccountModalSuccess = "Password updated. Other device sessions were signed out.";
+        }
+        else
+        {
+            AccountModalError = res.Error ?? "Could not update password.";
+        }
+    }
+
+    private async Task HandleDeleteAccount()
+    {
+        AccountModalError = null;
+        AccountModalSuccess = null;
+        if (string.IsNullOrEmpty(DeletePasswordInput))
+        {
+            AccountModalError = "Enter your password to confirm permanent account deletion.";
+            return;
+        }
+        IsDeletingAccount = true;
+        StateHasChanged();
+        var res = await Auth.DeleteAccountAsync(DeletePasswordInput);
+        IsDeletingAccount = false;
+        if (res.Success)
+        {
+            await Fleet.StopAsync();
+            PeerPresence.Clear();
+            ActiveProgress.Clear();
+            LastCompleted.Clear();
+            ReceivedByPeer.Clear();
+            BasketItems.Clear();
+            ArmedDispatches.Clear();
+            PendingReceiveFromDeviceId = null;
+            CloseAccountModal();
+            SuccessMessage = "Your LoftLink account and all device records have been permanently deleted.";
+        }
+        else
+        {
+            AccountModalError = res.Error ?? "Could not delete account.";
+        }
     }
 
     private static string? ExtractQueryParam(string query, string key)
