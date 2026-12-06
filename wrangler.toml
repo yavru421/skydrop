@@ -1,11 +1,38 @@
-name = "sky-drop"
-compatibility_date = "2024-05-26"
+name = "skydrop"
+compatibility_date = "2025-01-01"
 main = "worker.js"
+
+[[routes]]
+pattern = "loftlink.dondlingergc.com"
+custom_domain = true
 
 [[routes]]
 pattern = "skydrop.dondlingergc.com"
 custom_domain = true
 
 [assets]
-directory = "publish_temp/wwwroot"
+directory = "dist"
+binding = "ASSETS"
 not_found_handling = "single-page-application"
+run_worker_first = ["/*", "!/_framework/*", "!/js/*", "!/css/*"]
+
+[vars]
+FREE_MONTHLY_QUOTA_BYTES = "3221225472"
+GUMROAD_CHECKOUT_URL = "https://snaptempo.gumroad.com/l/loftlink-unlimited"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "skydrop-telemetry"
+database_id = "b36c6528-fe7f-4b42-b53a-dff80f2507c9"
+
+[[durable_objects.bindings]]
+name = "AUTH_DO"
+class_name = "AuthDO"
+
+[[durable_objects.bindings]]
+name = "FLEET_DO"
+class_name = "FleetDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["AuthDO", "FleetDO"]

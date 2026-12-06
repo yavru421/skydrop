@@ -3,28 +3,51 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>SkyDrop</title>
+    <title>LoftLink — Direct Local Wi-Fi File Transfer &amp; Persistent Device Fleet</title>
+    <meta name="description" content="Beam photos, videos, and multi-GB files directly between your PC, iPhone, and iPad over local Wi-Fi. Zero cloud storage, 1-tap QR pairing, push-to-wake alerts, and login-free Quick Drop." />
+    <meta name="theme-color" content="#090a0f" />
+    <link rel="canonical" href="https://loftlink.dondlingergc.com/" />
+
+    <!-- OpenGraph / Social Preview -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="LoftLink" />
+    <meta property="og:title" content="LoftLink — Direct Local Wi-Fi File Transfer &amp; Device Fleet" />
+    <meta property="og:description" content="Direct local Wi-Fi P2P file transfer across your PC, iPhone, and iPad. Zero cloud storage, 1-tap QR pairing, push-to-wake Transfer Basket, and login-free Quick Drop." />
+    <meta property="og:url" content="https://loftlink.dondlingergc.com/" />
+    <meta property="og:image" content="https://loftlink.dondlingergc.com/icon-512.png" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="LoftLink — Direct Local Wi-Fi File Transfer" />
+    <meta name="twitter:description" content="Beam photos, videos, and multi-GB files directly over local Wi-Fi. Zero cloud storage, 1-tap QR pairing, and push-to-wake." />
+    <meta name="twitter:image" content="https://loftlink.dondlingergc.com/icon-512.png" />
+
+    <script type="importmap"></script>
     <base href="/" />
     
     <!-- Apple PWA Standalone Mode Tags -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="LoftLink" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="apple-touch-icon" href="icon-192.png" />
     
-    <link rel="stylesheet" href="css/app.css" />
+    <link rel="stylesheet" href="css/app.css?v=20261206" />
     <link rel="icon" type="image/png" href="icon-192.png" />
-    <link href="skydrop.styles.css" rel="stylesheet" />
+    <link href="skydrop.styles.css?v=20261206" rel="stylesheet" />
     <link href="manifest.webmanifest" rel="manifest" />
-    <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://unpkg.com https://static.cloudflareinsights.com;" />
-    <script type="module" src="metropolis-taskbar.mjs"></script>
-    <script type="importmap"></script>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://unpkg.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; connect-src 'self' https: wss: wss://*.peerjs.com https://*.peerjs.com https://rtc.live.cloudflare.com; worker-src 'self' blob:;" />
+    <script src="js/peerjs.min.js"></script>
+    <script src="js/jszip.min.js"></script>
+    <script src="js/qrious.min.js"></script>
+    <script src="js/html5-qrcode.min.js"></script>
+    <script src="js/file-bridge.js?v=20261116"></script>
+    <script src="js/fleet-bridge.js?v=20261206c"></script>
+    <script src="js/pwa-helper.js?v=20261116"></script>
+    <script src="js/zla-interop.js?v=20261116"></script>
 </head>
 <body>
-    <metropolis-taskbar></metropolis-taskbar>
     <div id="app">
         <div class="shotstack-loader">
             <div class="spinner"></div>
-            <span class="loading-text">Initializing ZLA Tunnel...</span>
+            <span class="loading-text">Initializing LoftLink...</span>
             <div class="progress-bar-container">
                 <div class="progress-bar-fill" style="width: var(--blazor-load-percentage, 0%)"></div>
             </div>
@@ -43,19 +66,6 @@
         <a class="dismiss">✕</a>
     </div>
 
-    <!-- iOS Add to Home Screen Guidance -->
-    <div id="ios-pwa-prompt" style="display: none; position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.8); color: white; padding: 16px; border-radius: 12px; z-index: 9999; text-align: center; width: 90%; max-width: 400px; font-family: sans-serif;">
-        <p style="margin: 0 0 10px 0; font-size: 14px;">Install this app on your iPhone: tap the <strong>Share</strong> icon below and select <strong>Add to Home Screen</strong>.</p>
-        <button id="ios-pwa-prompt-close-btn" style="background: #007aff; color: white; border: none; padding: 8px 16px; border-radius: 8px; font-weight: bold;">Got it</button>
-    </div>
-
-    <script src="_framework/blazor.webassembly#[.{fingerprint}].js"></script>
-    <script src="js/peerjs.min.js"></script>
-    <script src="js/jszip.min.js"></script>
-    <script src="js/qrious.min.js"></script>
-    <script src="js/html5-qrcode.min.js"></script>
-    <script src="js/file-bridge.js"></script>
-    <script src="js/pwa-helper.js"></script>
-    <script src="js/zla-interop.js"></script>
+    <script src="_framework/blazor.webassembly.js"></script>
 </body>
 </html>

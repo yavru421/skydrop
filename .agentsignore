@@ -35,3 +35,9 @@ rules/AGENTS.md:Cloudflare_Deployment_Workflow
 # The C# GUI was purged during the CLI redesign phase. Do not look in here.
 gui_data/
 src/UvrApp/
+anytimeanimalcontrol/
+
+# Prevent workspace duplicate rule trees from being discovered or re-injected
+.agents/rules/
+AGENTS.md
+

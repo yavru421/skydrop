@@ -1,274 +1,241 @@
 @page "/"
-@using sky_drop.Services
+@page "/peers"
+@page "/multipeer"
+@page "/tunnel"
 @using Microsoft.JSInterop
-@inject FileBridgeService FileBridge
-@inject IJSRuntime JSRuntime
+@using sky_drop.Services
 @inject NavigationManager NavManager
-@implements IDisposable
+@inject IJSRuntime JSRuntime
+@inject AuthService Auth
 
-<div class="state-container">
-    @if (CurrentState == AppState.Disconnected)
-    {
-        <div class="home-state">
-            <header class="app-header">
-                <h1>sky-drop</h1>
-                <button class="btn-help" @onclick="ToggleHelp" title="How to use">?</button>
-            </header>
-            
-            <div class="qr-host-panel">
-                @if (!string.IsNullOrEmpty(LocalPeerId))
-                {
-                    <div id="qrcode-container" class="qr-container"></div>
-                    <div class="peer-id-display">ID: @LocalPeerId</div>
-                }
-                else
-                {
-                    <div class="pulse-loader">Generating Secure ID...</div>
-                }
-            </div>
-
-            <div class="manual-input-panel">
-                <button class="btn btn-primary scan-btn" @onclick="StartQRScanner">
-                    <span class="icon">📷</span> Scan QR
-                </button>
-                <div id="qr-reader" class="qr-reader"></div>
-            </div>
-
-            @if (RecentPeers.Any())
-            {
-                <div class="recent-peers-section">
-                    <h3>Recent Devices</h3>
-                    <div class="recent-peers-list">
-                        @foreach (var peer in RecentPeers)
-                        {
-                            <button class="btn btn-secondary recent-peer-btn" @onclick="() => ConnectToPeer(peer)">
-                                <span>@peer</span>
-                                <span>→</span>
-                            </button>
-                        }
-                    </div>
-                </div>
-            }
-        </div>
-    }
-    else if (CurrentState == AppState.Connected)
-    {
-        <div id="drop-zone" class="connected-state drop-zone full-screen-drop">
-            <div class="connected-header">
-                <span class="status-indicator online"></span>
-                <h3>Tunnel Secured</h3>
-            </div>
-            
-            <div class="action-buttons">
-                <label for="filePicker" class="btn btn-primary pulse-btn">Select Files</label>
-                <input type="file" id="filePicker" multiple style="display: none;" />
-
-            </div>
-            
-            <span class="drop-hint">Or drop files anywhere</span>
-            
-            <button class="btn-disconnect" @onclick="Disconnect">Disconnect</button>
-        </div>
-    }
-    else if (CurrentState == AppState.Transferring)
-    {
-        <div class="transferring-state">
-            <h2>Transferring...</h2>
-            <progress value="@TransferProgress" max="100" class="progress-bar"></progress>
-            <div class="progress-text">@TransferProgress%</div>
-        </div>
-    }
-</div>
-
-@if (ShowHelp)
+@if (CurrentView == ViewMode.Tunnel)
 {
-    <div class="help-overlay" @onclick="ToggleHelp">
-        <div class="help-modal" @onclick:stopPropagation="true">
-            <h2>How to use Sky-Drop</h2>
-            <ul class="help-list">
-                <li><strong>1. Open on both devices:</strong> Make sure both devices are on the skydrop website.</li>
-                <li><strong>2. Scan to link:</strong> Use the 📷 <strong>Scan QR</strong> button on one device to scan the code shown on the other.</li>
-                <li><strong>3. Instant Transfer:</strong> Once connected, the file picker will open automatically. Select files and they will transfer directly over a secure peer-to-peer tunnel!</li>
-
-                <li><strong>Note:</strong> Your most recent devices will appear under <strong>Recent Devices</strong> for instant 1-tap reconnections.</li>
-            </ul>
-            <button class="btn btn-primary" @onclick="ToggleHelp">Got it!</button>
-        </div>
-    </div>
+    <Tunnel OnBack="SwitchToGateway" />
 }
-
-@if (ShowIosInstallPrompt)
+else if (CurrentView == ViewMode.PersistentPeers)
 {
-    <div class="ios-install-prompt tooltip">
-        <p>For a native experience, tap the <strong>Share</strong> icon and select <strong>Add to Home Screen</strong>.</p>
-        <button class="btn btn-primary" @onclick="DismissIosPrompt">Got it</button>
+    <PersistentPeers OnBack="SwitchToGateway" InitialQrLoginCode="@PendingQrLoginCode" />
+}
+else
+{
+    <div class="state-container">
+        <div class="gateway-container">
+            <!-- Top Account Bar -->
+            <div class="account-bar">
+                <div class="account-bar-brand">
+                    <span class="mini-logo">LoftLink</span>
+                    <span class="mini-tag">v3.0</span>
+                </div>
+                <div class="account-bar-actions">
+                    @if (Auth.IsAuthenticated && Auth.CurrentUser != null)
+                    {
+                        <span class="acct-pill">
+                            👤 @Auth.CurrentUser.DisplayName • @Auth.Devices.Count device@(Auth.Devices.Count == 1 ? "" : "s")
+                            @if (Auth.IsFounder)
+                            {
+                                <span class="acct-founder">👑 Founder Forever</span>
+                            }
+                            else if (Auth.IsUnlimited)
+                            {
+                                <span class="acct-unlimited">⚡ Unlimited</span>
+                            }
+                        </span>
+                        <button class="btn-acct-primary" @onclick="GoToPersistentPeers">My Fleet →</button>
+                        <button class="btn-acct-ghost" @onclick="HandleQuickSignOut">Sign Out</button>
+                    }
+                    else
+                    {
+                        <button class="btn-acct-primary" @onclick="GoToPersistentPeers">Sign In / Create Account</button>
+                    }
+                </div>
+            </div>
+
+            <header class="app-header gateway-header">
+                <div class="brand-row">
+                    <h1>LoftLink</h1>
+                    <span class="version-badge">v3.0</span>
+                </div>
+                <p class="gateway-subtitle">Direct Local Wi-Fi File Transfer &amp; Persistent Device Fleet</p>
+
+                <!-- Capability Showcase Strip -->
+                <div class="capability-strip">
+                    <span class="cap-chip">⚡ Direct Local Wi-Fi P2P</span>
+                    <span class="cap-chip">🔒 End-to-End DTLS</span>
+                    <span class="cap-chip">💾 OPFS Multi-GB Streaming</span>
+                    <span class="cap-chip">💸 $0 Cloud Storage</span>
+                </div>
+            </header>
+
+            <div class="mode-cards-grid">
+                <!-- Option 1: My Device Fleet (Persistent Peers) -->
+                <div class="mode-card fleet-card" @onclick="GoToPersistentPeers">
+                    <div class="mode-card-header">
+                        <span class="mode-pill fleet-pill">⚡ PERSISTENT FLEET • ZERO TURN</span>
+                        <span class="mode-icon">📡</span>
+                    </div>
+                    <h3>My Device Fleet</h3>
+                    <p class="mode-desc">Sign in once across your PC, iPhone, and iPad. Devices auto-link on Wi-Fi with live Awake/Sleeping presence and instant 2-way drops.</p>
+
+                    <ul class="mode-features">
+                        <li><span>✔</span> 1-tap QR pairing (no typing passwords on phone)</li>
+                        <li><span>✔</span> Direct LAN Wi-Fi WebRTC (0 bytes through servers)</li>
+                        <li><span>✔</span> In-flight iPhone HEIC → JPEG/PNG/WebP convert</li>
+                        <li><span>✔</span> 3 GB/mo free • Unlimited ($4/mo) anytime</li>
+                    </ul>
+
+                    <button class="btn btn-secondary btn-select-mode fleet-btn" @onclick="GoToPersistentPeers" @onclick:stopPropagation="true">
+                        @(Auth.IsAuthenticated ? "Open My Device Fleet" : "Launch Device Fleet") <span class="arrow">→</span>
+                    </button>
+                </div>
+
+                <!-- Option 2: Quick Drop (1-on-1 Tunnel — 100% Login-Free) -->
+                <div class="mode-card tunnel-card" @onclick="GoToTunnel">
+                    <div class="mode-card-header">
+                        <span class="mode-pill live-pill">🔓 ZERO LOGIN • 1-ON-1</span>
+                        <span class="mode-icon">🔀</span>
+                    </div>
+                    <h3>Quick Drop (1-on-1 Tunnel)</h3>
+                    <p class="mode-desc">Ad-hoc encrypted tunnel between any two devices with zero signup. Scan a one-time QR code and beam directly memory-to-memory.</p>
+
+                    <ul class="mode-features">
+                        <li><span>✔</span> 100% login-free guest drop</li>
+                        <li><span>✔</span> Phone camera QR code link</li>
+                        <li><span>✔</span> Cellular CGNAT traversal (TLS 443)</li>
+                        <li><span>✔</span> Zero server storage footprint</li>
+                    </ul>
+
+                    <button class="btn btn-primary btn-select-mode" @onclick="GoToTunnel" @onclick:stopPropagation="true">
+                        Launch Quick Drop <span class="arrow">→</span>
+                    </button>
+                </div>
+            </div>
+
+            <footer class="gateway-footer">
+                <span>LoftLink • Direct WebRTC DataChannel, OPFS Disk Streaming &amp; Cloudflare Hibernating Edge Signaling</span>
+            </footer>
+        </div>
     </div>
 }
 
 @code {
-    private enum AppState
+    private enum ViewMode
     {
-        Disconnected,
-        Connected,
-        Transferring
+        Gateway,
+        Tunnel,
+        PersistentPeers
     }
 
-    private AppState CurrentState { get; set; } = AppState.Disconnected;
-    private string? LocalPeerId { get; set; }
-    private string TargetPeerId { get; set; } = "";
-    private int TransferProgress { get; set; } = 0;
-    private bool ShowIosInstallPrompt { get; set; } = false;
-    private bool ShowHelp { get; set; } = false;
-    private List<string> RecentPeers { get; set; } = new();
-    private DotNetObjectReference<Index>? _objRef;
+    private ViewMode CurrentView { get; set; } = ViewMode.Gateway;
+    private string? PendingQrLoginCode { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
-        _objRef = DotNetObjectReference.Create(this);
-        FileBridge.OnPeerIdGenerated += HandlePeerIdGenerated;
-        FileBridge.OnConnected += HandleConnected;
-        FileBridge.OnDisconnected += HandleDisconnected;
-        FileBridge.OnTransferProgress += HandleTransferProgress;
-        FileBridge.OnTransferComplete += HandleTransferComplete;
+        var uri = NavManager.ToAbsoluteUri(NavManager.Uri);
 
-        await FileBridge.InitializeAsync();
+        // Fast-path bypass: Phone camera scanning a 1-on-1 Quick Drop QR code (zero login)
+        if (uri.Query.Contains("join=", StringComparison.OrdinalIgnoreCase))
+        {
+            CurrentView = ViewMode.Tunnel;
+            return;
+        }
 
-        var isIosNonStandalone = await JSRuntime.InvokeAsync<bool>("eval", 
-            "(/iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream) && !window.matchMedia('(display-mode: standalone)').matches");
-        ShowIosInstallPrompt = isIosNonStandalone;
+        // Fast-path bypass: Phone camera scanning a 1-Tap QR Device Add code
+        var qrCode = ExtractQueryParam(uri.Query, "qrlogin");
+        if (!string.IsNullOrWhiteSpace(qrCode))
+        {
+            PendingQrLoginCode = qrCode;
+            CurrentView = ViewMode.PersistentPeers;
+            return;
+        }
+
+        if (uri.AbsolutePath.Equals("/tunnel", StringComparison.OrdinalIgnoreCase))
+        {
+            CurrentView = ViewMode.Tunnel;
+            return;
+        }
+
+        if (uri.AbsolutePath.Equals("/peers", StringComparison.OrdinalIgnoreCase) ||
+            uri.AbsolutePath.Equals("/multipeer", StringComparison.OrdinalIgnoreCase))
+        {
+            CurrentView = ViewMode.PersistentPeers;
+            return;
+        }
+
+        // Load account bar status non-blockingly for gateway
+        _ = LoadAccountStatusAsync();
 
         try
         {
-            var savedPeers = await JSRuntime.InvokeAsync<string[]>("zlaInterop.getRecentPeers");
-            if (savedPeers != null)
+            await JSRuntime.InvokeVoidAsync("zlaInterop.sendTelemetry", new
             {
-                RecentPeers = new List<string>(savedPeers);
-            }
-        }
-        catch { }
-
-        var uri = NavManager.ToAbsoluteUri(NavManager.Uri);
-        if (uri.Query.Contains("join="))
-        {
-            TargetPeerId = Uri.UnescapeDataString(uri.Query.Split("join=")[1].Split('&')[0]);
-            _ = Task.Run(async () => {
-                await Task.Delay(1500); // Give FileBridge a moment to initialize PeerJS
-                await InvokeAsync(() => ConnectToPeer(TargetPeerId));
+                event_type = "gateway_view"
             });
         }
+        catch { }
     }
 
-    private async void StartQRScanner()
+    private async Task LoadAccountStatusAsync()
     {
-        await JSRuntime.InvokeVoidAsync("zlaInterop.startScanner", "qr-reader", _objRef);
+        await Auth.RefreshSessionAsync(includeQuota: false);
+        await InvokeAsync(StateHasChanged);
     }
 
-    private async Task ConnectToPeer(string peerId)
+    private async Task GoToTunnel()
     {
-        if (!string.IsNullOrWhiteSpace(peerId))
+        CurrentView = ViewMode.Tunnel;
+        try
         {
-            await JSRuntime.InvokeVoidAsync("zlaInterop.stopScanner");
-            await FileBridge.ConnectToPeerAsync(peerId);
+            await JSRuntime.InvokeVoidAsync("zlaInterop.sendTelemetry", new
+            {
+                event_type = "mode_select",
+                mode = "tunnel"
+            });
         }
+        catch { }
     }
 
-    [JSInvokable]
-    public async Task HandleQRScanned(string scannedText)
+    private async Task GoToPersistentPeers()
     {
-        if (scannedText.Contains("join="))
+        PendingQrLoginCode = null;
+        CurrentView = ViewMode.PersistentPeers;
+        try
         {
-            TargetPeerId = Uri.UnescapeDataString(scannedText.Split("join=")[1].Split('&')[0]);
+            await JSRuntime.InvokeVoidAsync("zlaInterop.sendTelemetry", new
+            {
+                event_type = "mode_select",
+                mode = "persistent_peers"
+            });
         }
-        else
-        {
-            TargetPeerId = scannedText;
-        }
+        catch { }
+    }
+
+    private async Task HandleQuickSignOut()
+    {
+        await Auth.LogoutAsync();
         StateHasChanged();
-        await ConnectToPeer(TargetPeerId);
     }
 
-    private async void HandlePeerIdGenerated(string peerId)
+    private void SwitchToGateway()
     {
-        LocalPeerId = peerId;
-        await InvokeAsync(StateHasChanged);
-        
-        await Task.Delay(100);
-        var joinUrl = $"https://skydrop.dondlingergc.com/?join={peerId}";
-        await JSRuntime.InvokeVoidAsync("zlaInterop.generateQR", "qrcode-container", joinUrl);
+        PendingQrLoginCode = null;
+        CurrentView = ViewMode.Gateway;
+        _ = LoadAccountStatusAsync();
+        StateHasChanged();
     }
 
-    private async void HandleConnected()
+    private static string? ExtractQueryParam(string query, string key)
     {
-        CurrentState = AppState.Connected;
-        await InvokeAsync(StateHasChanged);
-        
-        await Task.Delay(100); 
-        await JSRuntime.InvokeVoidAsync("fileBridge.setupDropZone", "drop-zone");
-        await JSRuntime.InvokeVoidAsync("fileBridge.setupFilePicker", "filePicker");
-        
-        // Auto trigger file picker on connect
-        await JSRuntime.InvokeVoidAsync("fileBridge.triggerFilePicker", "filePicker");
-    }
-
-
-
-    private void HandleDisconnected()
-    {
-        CurrentState = AppState.Disconnected;
-        TargetPeerId = "";
-        TransferProgress = 0;
-        InvokeAsync(StateHasChanged);
-    }
-
-    private async Task Disconnect()
-    {
-        await JSRuntime.InvokeVoidAsync("fileBridge.dispose");
-        HandleDisconnected();
-        await FileBridge.InitializeAsync();
-    }
-
-    private void HandleTransferProgress(int percentage)
-    {
-        if (CurrentState != AppState.Transferring)
+        if (string.IsNullOrEmpty(query)) return null;
+        var trimmed = query.TrimStart('?');
+        foreach (var part in trimmed.Split('&', StringSplitOptions.RemoveEmptyEntries))
         {
-            CurrentState = AppState.Transferring;
+            var eq = part.IndexOf('=');
+            if (eq <= 0) continue;
+            if (part.Substring(0, eq).Equals(key, StringComparison.OrdinalIgnoreCase))
+            {
+                return Uri.UnescapeDataString(part.Substring(eq + 1));
+            }
         }
-        TransferProgress = percentage;
-        InvokeAsync(StateHasChanged);
-    }
-
-    private async void HandleTransferComplete()
-    {
-        CurrentState = AppState.Connected;
-        TransferProgress = 0;
-        await InvokeAsync(StateHasChanged);
-        
-        await Task.Delay(100);
-        await JSRuntime.InvokeVoidAsync("fileBridge.setupDropZone", "drop-zone");
-        await JSRuntime.InvokeVoidAsync("fileBridge.setupFilePicker", "filePicker");
-    }
-
-    private void DismissIosPrompt()
-    {
-        ShowIosInstallPrompt = false;
-    }
-
-    private void ToggleHelp()
-    {
-        ShowHelp = !ShowHelp;
-    }
-
-    public void Dispose()
-    {
-        if (_objRef != null)
-        {
-            try { JSRuntime.InvokeVoidAsync("zlaInterop.stopScanner"); } catch { }
-            _objRef.Dispose();
-        }
-        FileBridge.OnPeerIdGenerated -= HandlePeerIdGenerated;
-        FileBridge.OnConnected -= HandleConnected;
-        FileBridge.OnDisconnected -= HandleDisconnected;
-        FileBridge.OnTransferProgress -= HandleTransferProgress;
-        FileBridge.OnTransferComplete -= HandleTransferComplete;
+        return null;
     }
 }

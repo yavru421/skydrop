@@ -1,6 +1,6 @@
 {
-  "name": "SkyDrop",
-  "short_name": "SkyDrop",
+  "name": "LoftLink",
+  "short_name": "LoftLink",
   "id": "/",
   "start_url": "/",
   "scope": "/",
@@ -21,7 +21,7 @@
       "sizes": "192x192"
     }
   ],
-  "description": "Zero-Liability Architecture (ZLA) localized Peer-to-Peer encrypted file transfer utility.",
+  "description": "LoftLink — Direct Local Wi-Fi P2P Device Fleet & Instant Encrypted File Transfer.",
   "share_target": {
     "action": "/share-target",
     "method": "POST",

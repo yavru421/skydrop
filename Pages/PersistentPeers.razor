@@ -1,0 +1,1294 @@
+@using sky_drop.Services
+@inject AuthService Auth
+@inject FleetBridgeService Fleet
+@inject NavigationManager NavManager
+@inject IJSRuntime JSRuntime
+@implements IAsyncDisposable
+
+<div class="fleet-page">
+    <div class="fleet-shell">
+        <header class="fleet-topbar">
+            <div class="topbar-left">
+                <button class="btn-ghost" @onclick="HandleBack" title="Back to Modes">← Modes</button>
+                <div class="brand-lockup">
+                    <span class="brand-name">LoftLink</span>
+                    <span class="brand-pill">FLEET</span>
+                </div>
+            </div>
+            @if (Auth.IsAuthenticated && Auth.CurrentUser != null)
+            {
+                <div class="topbar-right">
+                    <span class="tier-chip @(Auth.IsFounder ? "tier-founder" : Auth.IsUnlimited ? "tier-unlimited" : "tier-free")">
+                        @(Auth.IsFounder ? "👑 FOUNDER FOREVER" : Auth.CurrentUser.Tier == "pro" ? "⚡ PRO" : Auth.IsUnlimited ? "⚡ UNLIMITED" : "FREE TIER")
+                    </span>
+                    <span class="user-email-chip" title="@Auth.CurrentUser.Email">@Auth.CurrentUser.Email</span>
+                    <button class="btn-ghost btn-sm" @onclick="HandleLogout">Sign Out</button>
+                </div>
+            }
+        </header>
+
+        @if (!string.IsNullOrEmpty(ErrorMessage))
+        {
+            <div class="alert-banner alert-error">
+                <span>⚠️ @ErrorMessage</span>
+                <button class="btn-icon-close" @onclick="() => ErrorMessage = null">✕</button>
+            </div>
+        }
+
+        @if (!string.IsNullOrEmpty(SuccessMessage))
+        {
+            <div class="alert-banner alert-success">
+                <span>✅ @SuccessMessage</span>
+                <button class="btn-icon-close" @onclick="() => SuccessMessage = null">✕</button>
+            </div>
+        }
+
+        @if (!string.IsNullOrEmpty(PendingReceiveFromDeviceId) && Auth.IsAuthenticated)
+        {
+            var senderDev = Auth.Devices.FirstOrDefault(d => d.Id == PendingReceiveFromDeviceId);
+            <div class="alert-banner alert-wake">
+                <span>⚡ Linking to <strong>@(senderDev?.Name ?? "your device")</strong> — auto-receiving queued basket over local Wi-Fi…</span>
+                <button class="btn-icon-close" @onclick="() => PendingReceiveFromDeviceId = null">✕</button>
+            </div>
+        }
+
+        @if (IsInitializing || IsClaimingQr)
+        {
+            <div class="center-card loading-card">
+                <div class="fleet-spinner"></div>
+                <h2>@(IsClaimingQr ? "Linking this device to your fleet…" : "Connecting to LoftLink…")</h2>
+                <p class="muted-text">Authenticating secure HttpOnly session and discovering awake peers.</p>
+            </div>
+        }
+        else if (!Auth.IsAuthenticated)
+        {
+            <div class="center-card auth-card">
+                <div class="auth-badge">⚡ PERSISTENT DEVICE FLEET • ZERO TURN</div>
+                <h2>@(IsSignUpMode ? "Create Your LoftLink Fleet" : "Sign In to Your Fleet")</h2>
+                <p class="muted-text">
+                    @(IsSignUpMode
+                        ? "2 fields, instant access. Link your PC, iPhone, and iPad once—drop files over local Wi-Fi forever."
+                        : "Welcome back. Signing in adds this device to your persistent fleet automatically.")
+                </p>
+
+                <div class="auth-mode-tabs">
+                    <button type="button" class="tab-btn @(IsSignUpMode ? "active" : "")" @onclick="() => SwitchAuthMode(true)">
+                        Create Account
+                    </button>
+                    <button type="button" class="tab-btn @(!IsSignUpMode ? "active" : "")" @onclick="() => SwitchAuthMode(false)">
+                        Sign In
+                    </button>
+                </div>
+
+                <form class="auth-form" @onsubmit="HandleAuthSubmit" @onsubmit:preventDefault="true">
+                    <div class="field-group">
+                        <label for="ll-email">Email</label>
+                        <input id="ll-email"
+                               type="email"
+                               class="text-input"
+                               placeholder="you@domain.com"
+                               autocomplete="email"
+                               required
+                               @bind="EmailInput"
+                               @bind:event="oninput" />
+                    </div>
+
+                    <div class="field-group">
+                        <label for="ll-password">Password</label>
+                        <input id="ll-password"
+                               type="password"
+                               class="text-input"
+                               placeholder="@(IsSignUpMode ? "6+ characters" : "Your password")"
+                               autocomplete="@(IsSignUpMode ? "new-password" : "current-password")"
+                               minlength="6"
+                               required
+                               @bind="PasswordInput"
+                               @bind:event="oninput" />
+                    </div>
+
+                    <div class="detected-device-pill">
+                        <span>@GetPlatformIcon(DetectedDevice.Platform)</span>
+                        <span>This device: <strong>@DetectedDevice.DefaultName</strong></span>
+                    </div>
+
+                    <button type="submit" class="btn-primary-full" disabled="@IsSubmittingAuth">
+                        @if (IsSubmittingAuth)
+                        {
+                            <span>@(IsSignUpMode ? "Creating Fleet…" : "Signing In…")</span>
+                        }
+                        else
+                        {
+                            <span>@(IsSignUpMode ? "Create Fleet & Connect →" : "Sign In to Fleet →")</span>
+                        }
+                    </button>
+                </form>
+
+                <div class="auth-footnote">
+                    <span>🔒 PBKDF2-SHA256 + HttpOnly Cookie</span>
+                    <span>•</span>
+                    <span>💾 3 GB/mo Free</span>
+                    <span>•</span>
+                    <span>💸 0 Bytes Cloud Storage</span>
+                </div>
+            </div>
+        }
+        else
+        {
+            <!-- Current Device + Add Device CTA -->
+            <section class="fleet-control-card">
+                <div class="this-device-row">
+                    <div class="this-device-info">
+                        <span class="device-emoji">@GetPlatformIcon(Auth.CurrentDevice?.Platform)</span>
+                        <div>
+                            <div class="this-device-label">THIS DEVICE (ONLINE)</div>
+                            @if (IsRenamingCurrent)
+                            {
+                                <div class="inline-rename-row">
+                                    <input class="rename-input" @bind="RenameBuffer" maxlength="40" placeholder="Device name" />
+                                    <button class="btn-chip-accent" @onclick="SaveCurrentDeviceRename">Save</button>
+                                    <button class="btn-chip-muted" @onclick="() => IsRenamingCurrent = false">Cancel</button>
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="this-device-name-row">
+                                    <strong>@(Auth.CurrentDevice?.Name ?? "This Device")</strong>
+                                    <button class="btn-link-subtle" @onclick="BeginRenameCurrent" title="Rename this device">✏️ Rename</button>
+                                </div>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="fleet-header-actions">
+                        @if (PushStatus.Supported)
+                        {
+                            @if (PushStatus.Subscribed)
+                            {
+                                <button class="btn-push-on" @onclick="TogglePushNotifications" disabled="@IsTogglingPush" title="Click to disable push alerts on this device">
+                                    🔔 Push Alerts On
+                                </button>
+                                <button class="btn-chip-muted" @onclick="HandleTestPushSelf" disabled="@IsTestingPush" title="Send a test push notification to this device right now">
+                                    @(IsTestingPush ? "Sending…" : "Test Push")
+                                </button>
+                            }
+                            else
+                            {
+                                <button class="btn-push-enable" @onclick="TogglePushNotifications" disabled="@IsTogglingPush" title="Receive wake notifications when another device queues a basket for you">
+                                    @(IsTogglingPush ? "Enabling…" : "🔔 Enable Push Alerts")
+                                </button>
+                            }
+                        }
+                        else if (PushStatus.IsIos && !PushStatus.IsStandalone)
+                        {
+                            <span class="push-ios-hint" title="On iOS Safari, tap Share → Add to Home Screen, then open LoftLink from your Home Screen to enable Push Alerts.">
+                                💡 Add to Home Screen for iPhone Push
+                            </span>
+                        }
+                        <button class="btn-add-qr" @onclick="OpenQrModal" disabled="@IsGeneratingQr">
+                            <span>📱</span> @(IsGeneratingQr ? "Generating…" : "+ Add Device (1-Tap QR)")
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Quota & Billing Meter -->
+                @if (Auth.Quota != null)
+                {
+                    <div class="quota-strip">
+                        @if (Auth.Quota.IsUnlimited || Auth.IsFounder)
+                        {
+                            <div class="quota-unlimited-row">
+                                <span class="@(Auth.IsFounder ? "founder-badge" : "unlimited-badge")">
+                                    @(Auth.IsFounder ? "👑 FOUNDER • FOREVER UNLIMITED" : "⚡ LOFTLINK UNLIMITED")
+                                </span>
+                                <span class="quota-meta">Unlimited direct local Wi-Fi transfers forever • @Auth.Quota.Transfers transfer(s) this month (@FormatBytes(Auth.Quota.BytesUsed))</span>
+                            </div>
+                        }
+                        else
+                        {
+                            var pct = Auth.Quota.LimitBytes > 0
+                                ? Math.Min(100, (int)Math.Round((double)Auth.Quota.BytesUsed / Auth.Quota.LimitBytes * 100.0))
+                                : 0;
+                            var barClass = pct >= 90 ? "quota-crit" : pct >= 70 ? "quota-warn" : "quota-ok";
+
+                            <div class="quota-top-row">
+                                <div class="quota-text">
+                                    <strong>Monthly Transfer Quota:</strong>
+                                    <span>@FormatBytes(Auth.Quota.BytesUsed) / @FormatBytes(Auth.Quota.LimitBytes)</span>
+                                    <span class="quota-pct">(@pct%)</span>
+                                </div>
+                                <div class="quota-actions">
+                                    <a class="btn-upgrade" href="@Auth.CheckoutUrl" target="_blank" rel="noopener noreferrer">
+                                        ⚡ Go Unlimited ($4/mo)
+                                    </a>
+                                    <button class="btn-link-subtle" @onclick="() => ShowLicenseBox = !ShowLicenseBox">
+                                        @(ShowLicenseBox ? "Hide License" : "Have a license key?")
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="quota-bar-track">
+                                <div class="quota-bar-fill @barClass" style="width: @(pct)%"></div>
+                            </div>
+
+                            @if (ShowLicenseBox)
+                            {
+                                <div class="license-row">
+                                    <input class="license-input"
+                                           placeholder="Paste Gumroad license key (XXXX-XXXX-XXXX-XXXX)"
+                                           @bind="LicenseKeyInput" />
+                                    <button class="btn-chip-accent" @onclick="HandleRedeemLicense" disabled="@IsRedeemingLicense">
+                                        @(IsRedeemingLicense ? "Verifying…" : "Activate Unlimited")
+                                    </button>
+                                </div>
+                            }
+                        }
+                    </div>
+                }
+
+                <!-- In-Flight GPU Auto-Convert Selector -->
+                <div class="convert-strip">
+                    <div class="convert-label-col">
+                        <span class="convert-title">Auto-Convert Images</span>
+                        <span class="convert-hint">
+                            @(ConvertFormat == "original"
+                                ? "Send files bit-for-bit untouched."
+                                : $"On-device GPU converts iPhone .HEIC / photos → {ConvertFormat.ToUpperInvariant()} before beaming ($0 server cost).")
+                        </span>
+                    </div>
+                    <div class="convert-pills" role="radiogroup" aria-label="Auto-Convert Images">
+                        @foreach (var opt in ConvertOptions)
+                        {
+                            var active = ConvertFormat == opt.Value;
+                            <button type="button"
+                                    class="convert-pill @(active ? "active" : "")"
+                                    @onclick="() => SetConvertFormat(opt.Value)">
+                                @opt.Label
+                            </button>
+                        }
+                    </div>
+                </div>
+            </section>
+
+            <!-- Transfer Basket / Queue Card (Accumulate files all day, push-to-wake when ready) -->
+            <section class="basket-card" id="ll-basket-dropzone">
+                <div class="basket-header">
+                    <div>
+                        <div class="basket-eyebrow">🧺 TRANSFER BASKET • ZERO CLOUD STORAGE</div>
+                        <h3>Stage Files Now, Push When Ready</h3>
+                        <p class="basket-sub">
+                            Drop files here anytime throughout the day. When you're ready, hit send — if your phone is asleep, LoftLink sends a push alert and auto-transfers the second you tap it.
+                        </p>
+                    </div>
+                    <div class="basket-header-btns">
+                        <input type="file" multiple id="ll-basket-input" style="display: none;" />
+                        <button type="button" class="btn-chip-accent" @onclick="TriggerBasketPicker">+ Add Files</button>
+                        @if (BasketItems.Count > 0)
+                        {
+                            <button type="button" class="btn-chip-muted" @onclick="HandleClearBasket">Clear</button>
+                        }
+                    </div>
+                </div>
+
+                @if (BasketItems.Count == 0)
+                {
+                    <div class="basket-empty-drop" @onclick="TriggerBasketPicker">
+                        <span>📂 Drag &amp; drop photos, videos, or files here (or click to add)</span>
+                    </div>
+                }
+                else
+                {
+                    <div class="basket-summary-bar">
+                        <strong>@BasketItems.Count file@(BasketItems.Count == 1 ? "" : "s") in basket</strong>
+                        <span>•</span>
+                        <span>@FormatBytes(BasketTotalBytes)</span>
+                    </div>
+                    <div class="basket-chips">
+                        @foreach (var item in BasketItems)
+                        {
+                            <div class="basket-chip">
+                                <span class="basket-chip-name" title="@item.Name">📄 @item.Name</span>
+                                <span class="basket-chip-size">@FormatBytes(item.Size)</span>
+                                <button type="button" class="basket-chip-rm" title="Remove from basket" @onclick="() => HandleRemoveBasketItem(item.Id)">✕</button>
+                            </div>
+                        }
+                    </div>
+
+                    @if (OtherDevices.Count > 0)
+                    {
+                        var selectedId = ResolvedTargetDeviceId;
+                        var selectedDev = OtherDevices.FirstOrDefault(d => d.Id == selectedId);
+                        var selectedPresence = selectedId != null ? GetPresence(selectedId) : null;
+                        var targetAwake = selectedPresence != null && selectedPresence.Status == "connected";
+
+                        <div class="basket-dispatch-bar">
+                            <div class="basket-target-picker">
+                                <label for="ll-target-select">Send to:</label>
+                                <select id="ll-target-select" class="target-select" @bind="SelectedTargetDeviceId">
+                                    @foreach (var d in OtherDevices)
+                                    {
+                                        var p = GetPresence(d.Id);
+                                        var awake = p != null && p.Status == "connected";
+                                        <option value="@d.Id">
+                                            @GetPlatformIcon(d.Platform) @d.Name — @(awake ? "🟢 Awake" : (d.HasPush ? "⚪ Sleeping (🔔 Push Ready)" : "⚪ Sleeping"))
+                                        </option>
+                                    }
+                                </select>
+                            </div>
+
+                            <button type="button"
+                                    class="btn-dispatch-basket @(targetAwake ? "btn-dispatch-now" : "btn-dispatch-wake")"
+                                    disabled="@(IsDispatchingBasket || string.IsNullOrEmpty(selectedId))"
+                                    @onclick="HandleDispatchBasket">
+                                @if (IsDispatchingBasket)
+                                {
+                                    <span>Dispatching…</span>
+                                }
+                                else if (targetAwake)
+                                {
+                                    <span>⚡ Send Basket to @(selectedDev?.Name ?? "Device") Now (@BasketItems.Count)</span>
+                                }
+                                else
+                                {
+                                    <span>🔔 Push Alert &amp; Auto-Transfer to @(selectedDev?.Name ?? "Device") (@BasketItems.Count)</span>
+                                }
+                            </button>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="basket-no-peer-note">
+                            Link a second device with <strong>+ Add Device (1-Tap QR)</strong> to send your basket.
+                        </div>
+                    }
+                }
+            </section>
+
+            <!-- Live Device Fleet Grid -->
+            <section class="fleet-grid-section">
+                <div class="section-heading-row">
+                    <h3>Your Paired Devices (@OtherDevices.Count)</h3>
+                    <span class="awake-summary">
+                        <span class="dot-awake"></span> @AwakePeerCount awake now
+                    </span>
+                </div>
+
+                @if (OtherDevices.Count == 0)
+                {
+                    <div class="empty-fleet-card">
+                        <div class="empty-icon">📡</div>
+                        <h3>Link Your Second Device in 1 Tap</h3>
+                        <p class="muted-text">
+                            Tap <strong>+ Add Device (1-Tap QR)</strong> above and point your iPhone, iPad, or second computer's camera at the QR code.
+                            No password typing required—both devices will appear awake immediately.
+                        </p>
+                        <button class="btn-add-qr" @onclick="OpenQrModal">
+                            <span>📱</span> Show 1-Tap Pairing QR
+                        </button>
+                    </div>
+                }
+                else
+                {
+                    <div class="peer-cards-grid">
+                        @foreach (var device in OtherDevices)
+                        {
+                            var presence = GetPresence(device.Id);
+                            var isConnected = presence != null && presence.Status == "connected";
+                            var isConnecting = presence != null && presence.Status != "connected";
+                            var routeBadge = string.IsNullOrWhiteSpace(presence?.RouteType) ? "DIRECT P2P" : presence.RouteType;
+                            var progress = ActiveProgress.TryGetValue(device.Id, out var pr) ? pr : null;
+                            var lastDone = LastCompleted.TryGetValue(device.Id, out var ld) ? ld : null;
+                            var rxFiles = ReceivedByPeer.TryGetValue(device.Id, out var rf) ? rf : null;
+                            var armed = ArmedDispatches.TryGetValue(device.Id, out var ar) ? ar : null;
+
+                            <div class="peer-card @(isConnected ? "peer-awake" : isConnecting ? "peer-linking" : "peer-sleeping")"
+                                 id="dropzone-@device.Id"
+                                 data-convert-format="@ConvertFormat">
+
+                                <div class="peer-card-top">
+                                    <div class="peer-identity">
+                                        <span class="peer-platform-icon">@GetPlatformIcon(device.Platform)</span>
+                                        <div>
+                                            @if (RenamingPeerId == device.Id)
+                                            {
+                                                <div class="inline-rename-row">
+                                                    <input class="rename-input" @bind="PeerRenameBuffer" maxlength="40" />
+                                                    <button class="btn-chip-accent" @onclick="() => SavePeerRename(device.Id)">Save</button>
+                                                    <button class="btn-chip-muted" @onclick="() => RenamingPeerId = null">✕</button>
+                                                </div>
+                                            }
+                                            else
+                                            {
+                                                <div class="peer-name-row">
+                                                    <h4>@device.Name</h4>
+                                                    <button class="btn-tiny-icon" title="Rename device" @onclick="() => BeginPeerRename(device)">✏️</button>
+                                                </div>
+                                            }
+                                            <div class="peer-status-line">
+                                                @if (isConnected)
+                                                {
+                                                    <span class="status-pill status-connected">
+                                                        🟢 Awake • @(routeBadge == "LAN DIRECT" ? "⚡ LAN DIRECT" : routeBadge == "RELAY" ? "☁️ RELAY" : "🌐 DIRECT P2P")
+                                                    </span>
+                                                }
+                                                else if (isConnecting)
+                                                {
+                                                    <span class="status-pill status-linking">🟡 Linking local WebRTC…</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="status-pill status-sleeping">⚪ Sleeping • @FormatRelativeSeen(device.LastSeenAt)</span>
+                                                }
+                                                @if (device.HasPush)
+                                                {
+                                                    <span class="status-pill status-push" title="Push notifications enabled on this device">🔔 Push Ready</span>
+                                                }
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    @if (ConfirmRemovePeerId == device.Id)
+                                    {
+                                        <div class="confirm-remove-group">
+                                            <button class="btn-danger-sm" @onclick="() => ConfirmRevokeDevice(device.Id)">Remove</button>
+                                            <button class="btn-chip-muted" @onclick="() => ConfirmRemovePeerId = null">Cancel</button>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <button class="btn-tiny-icon btn-trash" title="Remove device from fleet" @onclick="() => ConfirmRemovePeerId = device.Id">🗑️</button>
+                                    }
+                                </div>
+
+                                <input type="file" multiple id="fileinput-@device.Id" style="display: none;" />
+
+                                @if (armed != null)
+                                {
+                                    <div class="armed-dispatch-banner">
+                                        <div class="armed-info">
+                                            <span class="armed-title">⏳ Basket Armed (@armed.FileCount file@(armed.FileCount == 1 ? "" : "s") • @FormatBytes(armed.TotalBytes))</span>
+                                            <span class="armed-sub">Will auto-transfer the instant @device.Name opens LoftLink.</span>
+                                        </div>
+                                        <div class="armed-actions">
+                                            <button type="button" class="btn-chip-accent" @onclick="() => HandleRepingPeer(device.Id)">🔔 Re-Ping</button>
+                                            <button type="button" class="btn-chip-muted" @onclick="() => HandleCancelArmed(device.Id)">↩ Back to Basket</button>
+                                        </div>
+                                    </div>
+                                }
+
+                                @if (isConnected)
+                                {
+                                    <div class="drop-target-box">
+                                        <div class="drop-hint">Drag &amp; drop files onto this card or pick below</div>
+                                        <button type="button" class="btn-send-peer" @onclick="() => TriggerSendPicker(device.Id)">
+                                            ⚡ Send Files to @device.Name
+                                        </button>
+                                    </div>
+                                }
+                                else if (isConnecting)
+                                {
+                                    <div class="peer-wait-box">
+                                        Negotiating direct local Wi-Fi DataChannel (Zero-TURN)…
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="peer-wait-box">
+                                        <div>Open LoftLink on <strong>@device.Name</strong> to wake instant direct Wi-Fi drop.</div>
+                                        <button type="button" class="btn-ping-device" @onclick="() => HandlePingDevice(device.Id)">
+                                            🔔 Ping @device.Name
+                                        </button>
+                                    </div>
+                                }
+
+                                @if (progress != null)
+                                {
+                                    <div class="transfer-progress-box">
+                                        <div class="transfer-progress-head">
+                                            <span class="transfer-dir">
+                                                @(progress.Direction == "sending" ? "⬆️ Sending" : "⬇️ Receiving") • @progress.FileName
+                                            </span>
+                                            <div class="transfer-badges">
+                                                @if (progress.IsOpfs)
+                                                {
+                                                    <span class="opfs-badge">💾 OPFS Disk</span>
+                                                }
+                                                <span class="speed-badge">@progress.Mbps.ToString("F1") MB/s</span>
+                                                <span class="pct-badge">@progress.Percentage%</span>
+                                            </div>
+                                        </div>
+                                        <div class="transfer-bar-track">
+                                            <div class="transfer-bar-fill" style="width: @(progress.Percentage)%"></div>
+                                        </div>
+                                    </div>
+                                }
+                                else if (lastDone != null)
+                                {
+                                    <div class="last-transfer-pill">
+                                        ✅ @(lastDone.Direction == "sent" ? "Sent" : "Received") @lastDone.FileCount file(s)
+                                        (@FormatBytes(lastDone.TotalBytes)) in @((lastDone.DurationMs / 1000.0).ToString("F1"))s
+                                        @if (lastDone.ConvertedCount > 0)
+                                        {
+                                            <span class="converted-tag">• @lastDone.ConvertedCount converted</span>
+                                        }
+                                    </div>
+                                }
+
+                                @if (rxFiles != null && rxFiles.Count > 0)
+                                {
+                                    <div class="rx-tray">
+                                        <div class="rx-tray-header">
+                                            <span>📥 Received (@rxFiles.Count)</span>
+                                            <div class="rx-batch-actions">
+                                                <button type="button" class="btn-rx-action" @onclick="() => HandleDownloadZip(device.Id)">📦 ZIP All</button>
+                                                <button type="button" class="btn-rx-action btn-rx-share" @onclick="() => HandleShareFiles(device.Id)">📤 Share</button>
+                                            </div>
+                                        </div>
+                                        <div class="rx-file-list">
+                                            @foreach (var f in rxFiles)
+                                            {
+                                                <div class="rx-file-row">
+                                                    <div class="rx-file-meta">
+                                                        <span class="rx-file-name" title="@f.Name">@f.Name</span>
+                                                        <span class="rx-file-size">
+                                                            @FormatBytes(f.Size)
+                                                            @if (f.IsOpfs)
+                                                            {
+                                                                <span class="opfs-mini">OPFS</span>
+                                                            }
+                                                        </span>
+                                                    </div>
+                                                    <button type="button" class="btn-save-file" @onclick="() => HandleDownloadFile(f.Id)">Save</button>
+                                                </div>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            </section>
+        }
+    </div>
+
+    <!-- 1-Tap QR Device Add Modal -->
+    @if (ShowQrModal)
+    {
+        <div class="modal-backdrop" @onclick="CloseQrModal">
+            <div class="modal-card" @onclick:stopPropagation="true">
+                <div class="modal-header">
+                    <div>
+                        <span class="modal-eyebrow">1-TAP DEVICE PAIRING</span>
+                        <h3>Scan With Your Phone or Laptop</h3>
+                    </div>
+                    <button class="btn-icon-close" @onclick="CloseQrModal">✕</button>
+                </div>
+
+                <p class="muted-text">
+                    Point your iPhone or Android camera at this code. It signs that device into <strong>@Auth.CurrentUser?.Email</strong> automatically—zero password typing.
+                </p>
+
+                <div class="qr-stage">
+                    <div id="fleet-add-qr" class="qr-canvas-box"></div>
+                </div>
+
+                <div class="qr-countdown">
+                    @if (QrSecondsRemaining > 0)
+                    {
+                        <span>⏳ Single-use code expires in <strong>@(QrSecondsRemaining)s</strong></span>
+                    }
+                    else
+                    {
+                        <span class="qr-expired-text">Code expired — generate a fresh code below.</span>
+                    }
+                </div>
+
+                <div class="qr-modal-actions">
+                    <button type="button" class="btn-chip-accent" @onclick="CopyQrLink">
+                        @(QrCopied ? "✅ Link Copied!" : "📋 Copy Pairing Link")
+                    </button>
+                    <button type="button" class="btn-chip-muted" @onclick="RefreshQrCode">🔄 New Code</button>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public EventCallback OnBack { get; set; }
+    [Parameter] public string? InitialQrLoginCode { get; set; }
+
+    private record ConvertOption(string Value, string Label);
+    private static readonly ConvertOption[] ConvertOptions =
+    {
+        new("original", "Original"),
+        new("jpeg", "→ JPEG"),
+        new("png", "→ PNG"),
+        new("webp", "→ WebP")
+    };
+
+    private bool IsInitializing = true;
+    private bool IsClaimingQr = false;
+    private bool IsSignUpMode = true;
+    private bool IsSubmittingAuth = false;
+    private string EmailInput = "";
+    private string PasswordInput = "";
+    private DetectedDeviceInfoDto DetectedDevice = new();
+
+    private string? ErrorMessage;
+    private string? SuccessMessage;
+
+    private string ConvertFormat = "original";
+    private bool ShowLicenseBox = false;
+    private string LicenseKeyInput = "";
+    private bool IsRedeemingLicense = false;
+
+    private bool IsRenamingCurrent = false;
+    private string RenameBuffer = "";
+    private string? RenamingPeerId;
+    private string PeerRenameBuffer = "";
+    private string? ConfirmRemovePeerId;
+
+    private bool ShowQrModal = false;
+    private bool IsGeneratingQr = false;
+    private string QrPairingUrl = "";
+    private bool QrCopied = false;
+    private int QrSecondsRemaining = 0;
+    private bool PendingQrRender = false;
+    private CancellationTokenSource? QrTimerCts;
+
+    private readonly Dictionary<string, FleetPeerPresenceDto> PeerPresence = new();
+    private readonly Dictionary<string, FleetTransferProgressDto> ActiveProgress = new();
+    private readonly Dictionary<string, FleetTransferCompleteDto> LastCompleted = new();
+    private readonly Dictionary<string, List<FleetReceivedFileDto>> ReceivedByPeer = new();
+    private readonly Dictionary<string, ArmedDispatchDto> ArmedDispatches = new();
+
+    private List<BasketItemDto> BasketItems = new();
+    private string? SelectedTargetDeviceId;
+    private bool IsDispatchingBasket = false;
+    private PushStatusDto PushStatus = new();
+    private bool IsTogglingPush = false;
+    private bool IsTestingPush = false;
+    private string? PendingReceiveFromDeviceId;
+
+    private long BasketTotalBytes => BasketItems.Sum(i => i.Size);
+
+    private string? ResolvedTargetDeviceId =>
+        !string.IsNullOrEmpty(SelectedTargetDeviceId) && OtherDevices.Any(d => d.Id == SelectedTargetDeviceId)
+            ? SelectedTargetDeviceId
+            : OtherDevices.FirstOrDefault()?.Id;
+
+    private List<DeviceDto> OtherDevices => Auth.Devices
+        .Where(d => Auth.CurrentDevice == null || d.Id != Auth.CurrentDevice.Id)
+        .OrderByDescending(d => PeerPresence.TryGetValue(d.Id, out var p) && p.Status == "connected" ? 2 : PeerPresence.ContainsKey(d.Id) ? 1 : 0)
+        .ThenByDescending(d => d.LastSeenAt)
+        .ToList();
+
+    private int AwakePeerCount => OtherDevices.Count(d => PeerPresence.ContainsKey(d.Id));
+
+    protected override async Task OnInitializedAsync()
+    {
+        Auth.OnAuthStateChanged += HandleAuthChanged;
+        Fleet.OnPresenceChanged += HandlePresenceChanged;
+        Fleet.OnQuotaUpdated += HandleQuotaUpdated;
+        Fleet.OnTransferProgress += HandleTransferProgress;
+        Fleet.OnTransferComplete += HandleTransferComplete;
+        Fleet.OnReceivedFilesChanged += HandleReceivedFilesChanged;
+        Fleet.OnBasketChanged += HandleBasketChanged;
+        Fleet.OnArmedDispatchesChanged += HandleArmedDispatchesChanged;
+        Fleet.OnError += HandleFleetError;
+
+        DetectedDevice = await Fleet.DetectDeviceInfoAsync();
+
+        var uri = NavManager.ToAbsoluteUri(NavManager.Uri);
+        PendingReceiveFromDeviceId = ExtractQueryParam(uri.Query, "receiveFrom");
+
+        var qrCode = InitialQrLoginCode;
+        if (string.IsNullOrWhiteSpace(qrCode))
+        {
+            qrCode = ExtractQueryParam(uri.Query, "qrlogin");
+        }
+
+        if (!string.IsNullOrWhiteSpace(qrCode))
+        {
+            IsClaimingQr = true;
+            StateHasChanged();
+            var claim = await Auth.ClaimQrLoginAsync(qrCode, DetectedDevice.DefaultName, DetectedDevice.Platform);
+            await Fleet.ScrubQueryStringAsync();
+            IsClaimingQr = false;
+
+            if (claim.Success)
+            {
+                SuccessMessage = $"Linked {Auth.CurrentDevice?.Name ?? DetectedDevice.DefaultName} to your LoftLink fleet!";
+            }
+            else
+            {
+                ErrorMessage = claim.Error ?? "QR pairing link expired or already used.";
+                await Auth.RefreshSessionAsync();
+            }
+        }
+        else
+        {
+            await Auth.RefreshSessionAsync();
+        }
+
+        IsInitializing = false;
+        if (Auth.IsAuthenticated && Auth.CurrentDevice != null)
+        {
+            await Fleet.StartAsync(Auth.CurrentDevice.Id);
+            PushStatus = await Fleet.GetPushStatusAsync();
+            if (string.IsNullOrEmpty(SelectedTargetDeviceId) && OtherDevices.Count > 0)
+            {
+                SelectedTargetDeviceId = OtherDevices[0].Id;
+            }
+        }
+        StateHasChanged();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (PendingQrRender && ShowQrModal && !string.IsNullOrWhiteSpace(QrPairingUrl))
+        {
+            PendingQrRender = false;
+            await Fleet.RenderQrAsync("fleet-add-qr", QrPairingUrl);
+        }
+
+        if (Auth.IsAuthenticated)
+        {
+            await Fleet.BindBasketDropZoneAsync("ll-basket-dropzone");
+            await Fleet.BindBasketInputAsync("ll-basket-input");
+            foreach (var device in OtherDevices)
+            {
+                await Fleet.BindDropZoneAsync($"dropzone-{device.Id}", device.Id);
+                await Fleet.SetDropZoneFormatAsync($"dropzone-{device.Id}", ConvertFormat);
+                await Fleet.BindPeerInputAsync($"fileinput-{device.Id}", device.Id, ConvertFormat);
+            }
+        }
+    }
+
+    private void SwitchAuthMode(bool signUp)
+    {
+        IsSignUpMode = signUp;
+        ErrorMessage = null;
+    }
+
+    private async Task HandleAuthSubmit()
+    {
+        ErrorMessage = null;
+        SuccessMessage = null;
+        IsSubmittingAuth = true;
+        StateHasChanged();
+
+        var res = IsSignUpMode
+            ? await Auth.RegisterAsync(EmailInput, PasswordInput, DetectedDevice.DefaultName, DetectedDevice.Platform)
+            : await Auth.LoginAsync(EmailInput, PasswordInput, DetectedDevice.DefaultName, DetectedDevice.Platform);
+
+        IsSubmittingAuth = false;
+
+        if (!res.Success)
+        {
+            ErrorMessage = res.Error;
+            StateHasChanged();
+            return;
+        }
+
+        PasswordInput = "";
+        if (Auth.CurrentDevice != null)
+        {
+            await Fleet.StartAsync(Auth.CurrentDevice.Id);
+            PushStatus = await Fleet.GetPushStatusAsync();
+            if (OtherDevices.Count > 0) SelectedTargetDeviceId = OtherDevices[0].Id;
+        }
+        StateHasChanged();
+    }
+
+    private async Task HandleLogout()
+    {
+        CloseQrModal();
+        await Fleet.StopAsync();
+        PeerPresence.Clear();
+        ActiveProgress.Clear();
+        LastCompleted.Clear();
+        ReceivedByPeer.Clear();
+        BasketItems.Clear();
+        ArmedDispatches.Clear();
+        PendingReceiveFromDeviceId = null;
+        await Auth.LogoutAsync();
+        StateHasChanged();
+    }
+
+    private async Task HandleBack()
+    {
+        if (OnBack.HasDelegate)
+        {
+            await OnBack.InvokeAsync();
+        }
+        else
+        {
+            NavManager.NavigateTo("/");
+        }
+    }
+
+    private void BeginRenameCurrent()
+    {
+        RenameBuffer = Auth.CurrentDevice?.Name ?? "";
+        IsRenamingCurrent = true;
+    }
+
+    private async Task SaveCurrentDeviceRename()
+    {
+        if (Auth.CurrentDevice == null || string.IsNullOrWhiteSpace(RenameBuffer)) return;
+        var res = await Auth.RenameDeviceAsync(Auth.CurrentDevice.Id, RenameBuffer);
+        if (!res.Success) ErrorMessage = res.Error;
+        IsRenamingCurrent = false;
+    }
+
+    private void BeginPeerRename(DeviceDto device)
+    {
+        RenamingPeerId = device.Id;
+        PeerRenameBuffer = device.Name;
+    }
+
+    private async Task SavePeerRename(string deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(PeerRenameBuffer)) return;
+        var res = await Auth.RenameDeviceAsync(deviceId, PeerRenameBuffer);
+        if (!res.Success) ErrorMessage = res.Error;
+        RenamingPeerId = null;
+    }
+
+    private async Task ConfirmRevokeDevice(string deviceId)
+    {
+        ConfirmRemovePeerId = null;
+        var res = await Auth.RevokeDeviceAsync(deviceId);
+        if (!res.Success) ErrorMessage = res.Error;
+        else
+        {
+            PeerPresence.Remove(deviceId);
+            ActiveProgress.Remove(deviceId);
+            LastCompleted.Remove(deviceId);
+            ReceivedByPeer.Remove(deviceId);
+        }
+    }
+
+    private async Task SetConvertFormat(string fmt)
+    {
+        ConvertFormat = fmt;
+        foreach (var device in OtherDevices)
+        {
+            await Fleet.SetDropZoneFormatAsync($"dropzone-{device.Id}", ConvertFormat);
+            await Fleet.BindPeerInputAsync($"fileinput-{device.Id}", device.Id, ConvertFormat);
+        }
+        StateHasChanged();
+    }
+
+    private async Task TriggerSendPicker(string peerDeviceId)
+    {
+        await Fleet.BindPeerInputAsync($"fileinput-{peerDeviceId}", peerDeviceId, ConvertFormat);
+        await Fleet.TriggerFilePickerAsync($"fileinput-{peerDeviceId}");
+    }
+
+    private async Task TriggerBasketPicker()
+    {
+        await Fleet.BindBasketInputAsync("ll-basket-input");
+        await Fleet.TriggerFilePickerAsync("ll-basket-input");
+    }
+
+    private async Task HandleRemoveBasketItem(string fileId)
+    {
+        await Fleet.RemoveBasketFileAsync(fileId);
+    }
+
+    private async Task HandleClearBasket()
+    {
+        await Fleet.ClearBasketAsync();
+    }
+
+    private async Task HandleDispatchBasket()
+    {
+        var targetId = ResolvedTargetDeviceId;
+        if (string.IsNullOrEmpty(targetId) || BasketItems.Count == 0) return;
+
+        ErrorMessage = null;
+        SuccessMessage = null;
+        IsDispatchingBasket = true;
+        StateHasChanged();
+
+        var res = await Fleet.DispatchBasketToPeerAsync(targetId, ConvertFormat);
+        IsDispatchingBasket = false;
+
+        if (res.Mode == "sent_now")
+        {
+            if (res.Ok) SuccessMessage = "Basket sent over direct Wi-Fi!";
+            else ErrorMessage = res.Reason ?? "Transfer failed.";
+        }
+        else if (res.Mode == "armed")
+        {
+            if (res.Pushed)
+            {
+                SuccessMessage = "Push notification sent! Tap it on your device to open LoftLink & auto-receive.";
+            }
+            else
+            {
+                SuccessMessage = res.Reason ?? "Basket armed — open LoftLink on your target device to auto-receive.";
+            }
+        }
+        StateHasChanged();
+    }
+
+    private async Task HandleRepingPeer(string peerDeviceId)
+    {
+        ErrorMessage = null;
+        SuccessMessage = null;
+        var res = await Fleet.RepingArmedPeerAsync(peerDeviceId);
+        if (res.Pushed) SuccessMessage = res.Reason ?? "Wake push notification re-sent!";
+        else ErrorMessage = res.Reason ?? "Push notification could not be delivered.";
+        StateHasChanged();
+    }
+
+    private async Task HandlePingDevice(string peerDeviceId)
+    {
+        ErrorMessage = null;
+        SuccessMessage = null;
+        var res = await Fleet.PingDeviceAsync(peerDeviceId);
+        if (res.Pushed) SuccessMessage = res.Reason ?? "Wake ping delivered!";
+        else ErrorMessage = res.Reason ?? "Could not push to this device yet.";
+        StateHasChanged();
+    }
+
+    private async Task HandleTestPushSelf()
+    {
+        ErrorMessage = null;
+        SuccessMessage = null;
+        IsTestingPush = true;
+        StateHasChanged();
+
+        var res = await Fleet.TestPushSelfAsync();
+        IsTestingPush = false;
+
+        if (res.Ok) SuccessMessage = res.Error ?? "Test push sent!";
+        else ErrorMessage = res.Error ?? "Test push failed.";
+        StateHasChanged();
+    }
+
+    private async Task HandleCancelArmed(string peerDeviceId)
+    {
+        await Fleet.CancelArmedDispatchAsync(peerDeviceId);
+    }
+
+    private async Task TogglePushNotifications()
+    {
+        ErrorMessage = null;
+        SuccessMessage = null;
+        IsTogglingPush = true;
+        StateHasChanged();
+
+        var res = PushStatus.Subscribed
+            ? await Fleet.DisablePushNotificationsAsync()
+            : await Fleet.EnablePushNotificationsAsync();
+
+        PushStatus = await Fleet.GetPushStatusAsync();
+        await Auth.RefreshSessionAsync(includeQuota: false);
+        IsTogglingPush = false;
+
+        if (res.Ok)
+        {
+            SuccessMessage = PushStatus.Subscribed
+                ? "Push alerts enabled on this device! You can now be pinged when files are queued."
+                : "Push alerts disabled on this device.";
+        }
+        else
+        {
+            ErrorMessage = res.Error ?? "Could not update push alert settings.";
+        }
+        StateHasChanged();
+    }
+
+    private async Task OpenQrModal()
+    {
+        ErrorMessage = null;
+        IsGeneratingQr = true;
+        StateHasChanged();
+
+        var res = await Auth.CreateQrLoginAsync();
+        IsGeneratingQr = false;
+
+        if (!res.Ok || string.IsNullOrWhiteSpace(res.Code))
+        {
+            ErrorMessage = res.Error ?? "Failed to create QR pairing code.";
+            StateHasChanged();
+            return;
+        }
+
+        var baseUri = NavManager.BaseUri.TrimEnd('/');
+        QrPairingUrl = $"{baseUri}/?qrlogin={Uri.EscapeDataString(res.Code)}";
+        QrCopied = false;
+        ShowQrModal = true;
+        PendingQrRender = true;
+        StartQrCountdown(90);
+        StateHasChanged();
+    }
+
+    private async Task RefreshQrCode()
+    {
+        await OpenQrModal();
+    }
+
+    private void StartQrCountdown(int seconds)
+    {
+        QrTimerCts?.Cancel();
+        QrTimerCts?.Dispose();
+        QrTimerCts = new CancellationTokenSource();
+        var token = QrTimerCts.Token;
+        QrSecondsRemaining = seconds;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (QrSecondsRemaining > 0 && !token.IsCancellationRequested)
+                {
+                    await Task.Delay(1000, token);
+                    QrSecondsRemaining--;
+                    await InvokeAsync(StateHasChanged);
+                }
+            }
+            catch (TaskCanceledException) { }
+        }, token);
+    }
+
+    private void CloseQrModal()
+    {
+        ShowQrModal = false;
+        QrTimerCts?.Cancel();
+    }
+
+    private async Task CopyQrLink()
+    {
+        if (string.IsNullOrWhiteSpace(QrPairingUrl)) return;
+        QrCopied = await Fleet.CopyTextAsync(QrPairingUrl);
+        StateHasChanged();
+    }
+
+    private async Task HandleRedeemLicense()
+    {
+        ErrorMessage = null;
+        SuccessMessage = null;
+        if (string.IsNullOrWhiteSpace(LicenseKeyInput)) return;
+
+        IsRedeemingLicense = true;
+        StateHasChanged();
+
+        var res = await Auth.RedeemLicenseKeyAsync(LicenseKeyInput);
+        IsRedeemingLicense = false;
+
+        if (res.Success)
+        {
+            LicenseKeyInput = "";
+            ShowLicenseBox = false;
+            SuccessMessage = "LoftLink Unlimited activated! Enjoy unlimited local Wi-Fi transfers.";
+        }
+        else
+        {
+            ErrorMessage = res.Error ?? "License key verification failed.";
+        }
+        StateHasChanged();
+    }
+
+    private async Task HandleDownloadFile(string fileId)
+    {
+        await Fleet.DownloadReceivedFileAsync(fileId);
+    }
+
+    private async Task HandleDownloadZip(string peerDeviceId)
+    {
+        await Fleet.DownloadAllZipAsync(peerDeviceId);
+    }
+
+    private async Task HandleShareFiles(string peerDeviceId)
+    {
+        var ok = await Fleet.ShareReceivedFilesAsync(peerDeviceId);
+        if (!ok)
+        {
+            await Fleet.DownloadAllZipAsync(peerDeviceId);
+        }
+    }
+
+    private FleetPeerPresenceDto? GetPresence(string deviceId)
+        => PeerPresence.TryGetValue(deviceId, out var p) ? p : null;
+
+    private void HandleAuthChanged()
+    {
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void HandlePresenceChanged(FleetPeerPresenceDto[] peers)
+    {
+        _ = InvokeAsync(async () =>
+        {
+            var knownIds = Auth.Devices.Select(d => d.Id).ToHashSet();
+            bool hasUnknownPeer = false;
+
+            PeerPresence.Clear();
+            foreach (var p in peers)
+            {
+                PeerPresence[p.DeviceId] = p;
+                if (!knownIds.Contains(p.DeviceId))
+                {
+                    hasUnknownPeer = true;
+                }
+            }
+
+            if (hasUnknownPeer)
+            {
+                await Auth.RefreshSessionAsync(includeQuota: false);
+                if (ShowQrModal)
+                {
+                    CloseQrModal();
+                    SuccessMessage = "New device joined your LoftLink fleet!";
+                }
+            }
+
+            StateHasChanged();
+        });
+    }
+
+    private void HandleQuotaUpdated(QuotaSnapshotDto quota)
+    {
+        _ = InvokeAsync(() =>
+        {
+            Auth.UpdateQuotaLocal(quota);
+            StateHasChanged();
+        });
+    }
+
+    private void HandleTransferProgress(FleetTransferProgressDto progress)
+    {
+        _ = InvokeAsync(() =>
+        {
+            if (progress.Direction == "receiving" && progress.PeerDeviceId == PendingReceiveFromDeviceId)
+            {
+                PendingReceiveFromDeviceId = null;
+            }
+            ActiveProgress[progress.PeerDeviceId] = progress;
+            StateHasChanged();
+        });
+    }
+
+    private void HandleTransferComplete(FleetTransferCompleteDto done)
+    {
+        _ = InvokeAsync(() =>
+        {
+            if (done.PeerDeviceId == PendingReceiveFromDeviceId)
+            {
+                PendingReceiveFromDeviceId = null;
+            }
+            ActiveProgress.Remove(done.PeerDeviceId);
+            LastCompleted[done.PeerDeviceId] = done;
+            StateHasChanged();
+        });
+    }
+
+    private void HandleReceivedFilesChanged(string peerDeviceId, FleetReceivedFileDto[] files)
+    {
+        _ = InvokeAsync(() =>
+        {
+            ReceivedByPeer[peerDeviceId] = files.ToList();
+            StateHasChanged();
+        });
+    }
+
+    private void HandleBasketChanged(BasketItemDto[] items)
+    {
+        _ = InvokeAsync(() =>
+        {
+            BasketItems = items.ToList();
+            if (string.IsNullOrEmpty(SelectedTargetDeviceId) && OtherDevices.Count > 0)
+            {
+                SelectedTargetDeviceId = OtherDevices[0].Id;
+            }
+            StateHasChanged();
+        });
+    }
+
+    private void HandleArmedDispatchesChanged(ArmedDispatchDto[] items)
+    {
+        _ = InvokeAsync(() =>
+        {
+            ArmedDispatches.Clear();
+            foreach (var item in items)
+            {
+                ArmedDispatches[item.TargetDeviceId] = item;
+            }
+            StateHasChanged();
+        });
+    }
+
+    private void HandleFleetError(string msg)
+    {
+        _ = InvokeAsync(() =>
+        {
+            ErrorMessage = msg;
+            StateHasChanged();
+        });
+    }
+
+    private static string? ExtractQueryParam(string query, string key)
+    {
+        if (string.IsNullOrEmpty(query)) return null;
+        var trimmed = query.TrimStart('?');
+        foreach (var part in trimmed.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eq = part.IndexOf('=');
+            if (eq <= 0) continue;
+            if (part.Substring(0, eq).Equals(key, StringComparison.OrdinalIgnoreCase))
+            {
+                return Uri.UnescapeDataString(part.Substring(eq + 1));
+            }
+        }
+        return null;
+    }
+
+    private static string GetPlatformIcon(string? platform) => (platform ?? "").ToLowerInvariant() switch
+    {
+        "ios" => "📱",
+        "android" => "🤖",
+        "windows" => "💻",
+        "macos" => "🖥️",
+        "linux" => "🐧",
+        _ => "🌐"
+    };
+
+    private static string FormatBytes(long bytes)
+    {
+        if (bytes < 1024) return $"{bytes} B";
+        if (bytes < 1024L * 1024) return $"{bytes / 1024.0:F1} KB";
+        if (bytes < 1024L * 1024 * 1024) return $"{bytes / (1024.0 * 1024):F1} MB";
+        return $"{bytes / (1024.0 * 1024 * 1024):F2} GB";
+    }
+
+    private static string FormatRelativeSeen(string iso)
+    {
+        if (!DateTime.TryParse(iso, out var dt)) return "offline";
+        var delta = DateTime.UtcNow - dt.ToUniversalTime();
+        if (delta.TotalMinutes < 2) return "just now";
+        if (delta.TotalMinutes < 60) return $"{(int)delta.TotalMinutes}m ago";
+        if (delta.TotalHours < 24) return $"{(int)delta.TotalHours}h ago";
+        return $"{(int)delta.TotalDays}d ago";
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        QrTimerCts?.Cancel();
+        QrTimerCts?.Dispose();
+        Auth.OnAuthStateChanged -= HandleAuthChanged;
+        Fleet.OnPresenceChanged -= HandlePresenceChanged;
+        Fleet.OnQuotaUpdated -= HandleQuotaUpdated;
+        Fleet.OnTransferProgress -= HandleTransferProgress;
+        Fleet.OnTransferComplete -= HandleTransferComplete;
+        Fleet.OnReceivedFilesChanged -= HandleReceivedFilesChanged;
+        Fleet.OnBasketChanged -= HandleBasketChanged;
+        Fleet.OnArmedDispatchesChanged -= HandleArmedDispatchesChanged;
+        Fleet.OnError -= HandleFleetError;
+        await Task.CompletedTask;
+    }
+}

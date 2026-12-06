@@ -6,6 +6,8 @@
 dist/
 publish_temp/
 publish/
+publish_release/
+temp_publish/
 out/
 
 ## IDE and editor files

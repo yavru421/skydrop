@@ -1,27 +1,6 @@
 (function () {
     'use strict';
 
-    // 1. Show PWA installation prompt only on iOS Safari if not in standalone mode
-    const isIos = () => {
-        const userAgent = window.navigator.userAgent.toLowerCase();
-        return /iphone|ipad|ipod/.test(userAgent);
-    };
-    const isInStandaloneMode = () => ('standalone' in window.navigator) && (window.navigator.standalone);
-
-    document.addEventListener('DOMContentLoaded', () => {
-        const prompt = document.getElementById('ios-pwa-prompt');
-        if (prompt && isIos() && !isInStandaloneMode()) {
-            prompt.style.display = 'block';
-        }
-
-        const closeBtn = document.getElementById('ios-pwa-prompt-close-btn');
-        if (closeBtn) {
-            closeBtn.addEventListener('click', () => {
-                const p = document.getElementById('ios-pwa-prompt');
-                if (p) p.style.display = 'none';
-            });
-        }
-    });
 
     // 2. Request persistent storage defensively for iOS 7-day eviction
     if (navigator.storage && navigator.storage.persist) {
