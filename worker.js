@@ -11,9 +11,11 @@ import {
   timingSafeEqual,
   verifyPassword,
 } from "./worker-crypto.js";
-import { generateVapidKeyPair, sendWebPush } from "./worker-push.js";
+import { generateVapidKeyPair, isAllowedPushEndpoint, sendWebPush } from "./worker-push.js";
 
 const DEFAULT_FREE_QUOTA_BYTES = 3 * 1024 * 1024 * 1024; // 3 GB / month
+const MAX_DEVICES_PER_USER = 15;
+const MAX_WS_MESSAGE_BYTES = 32 * 1024; // 32 KB signaling cap
 
 function json(data, status = 200, extraHeaders = {}) {
   const headers = new Headers({
@@ -204,6 +206,8 @@ export class AuthDO extends DurableObject {
 
   recordFailedAttempt(key, windowMs = 15 * 60 * 1000) {
     const now = Date.now();
+    // Periodically prune expired entries to prevent unbounded SQLite growth under scan traffic
+    this.sql.exec(`DELETE FROM login_attempts WHERE window_start < ?`, now - 60 * 60 * 1000);
     const rows = this.sql.exec(`SELECT count, window_start FROM login_attempts WHERE key = ?`, key).toArray();
     if (rows.length === 0 || now - rows[0].window_start > windowMs) {
       this.sql.exec(
@@ -291,6 +295,19 @@ export class AuthDO extends DurableObject {
     const deviceId = generateId("dev");
     const safeName = sanitizeDeviceName(deviceName, "My Device");
     const safePlatform = String(platform || "web").slice(0, 32);
+
+    // Enforce bounded device count per account (evict oldest idle devices first)
+    const existingDevices = this.sql
+      .exec(`SELECT id FROM devices WHERE user_id = ? ORDER BY last_seen_at DESC`, userId)
+      .toArray();
+    if (existingDevices.length >= MAX_DEVICES_PER_USER) {
+      const toEvict = existingDevices.slice(MAX_DEVICES_PER_USER - 1);
+      for (const stale of toEvict) {
+        this.sql.exec(`DELETE FROM sessions WHERE device_id = ? AND user_id = ?`, stale.id, userId);
+        this.sql.exec(`DELETE FROM push_subscriptions WHERE device_id = ? AND user_id = ?`, stale.id, userId);
+        this.sql.exec(`DELETE FROM devices WHERE id = ? AND user_id = ?`, stale.id, userId);
+      }
+    }
 
     this.sql.exec(
       `INSERT INTO devices (id, user_id, name, platform, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)`,
@@ -607,6 +624,11 @@ export class AuthDO extends DurableObject {
       const session = await this.resolveSession(request);
       if (!session) return json({ error: "Unauthorized" }, 401);
 
+      const rl = this.checkRateLimit(`delacct:${session.user.id}`, 5, 15 * 60 * 1000);
+      if (!rl.allowed) {
+        return json({ error: `Too many attempts. Try again in ${rl.retrySec}s.` }, 429);
+      }
+
       let body;
       try {
         body = await request.json();
@@ -618,8 +640,10 @@ export class AuthDO extends DurableObject {
       if (rows.length === 0) return json({ error: "Account not found." }, 404);
       const valid = await verifyPassword(password, rows[0].password_hash);
       if (!valid) {
+        this.recordFailedAttempt(`delacct:${session.user.id}`);
         return json({ error: "Password is incorrect." }, 401);
       }
+      this.clearFailedAttempts(`delacct:${session.user.id}`);
 
       this.sql.exec(`DELETE FROM sessions WHERE user_id = ?`, session.user.id);
       this.sql.exec(`DELETE FROM push_subscriptions WHERE user_id = ?`, session.user.id);
@@ -673,6 +697,11 @@ export class AuthDO extends DurableObject {
       const session = await this.resolveSession(request);
       if (!session) return json({ error: "Unauthorized" }, 401);
 
+      const rl = this.consumeRateLimit(`qrcreate:${session.user.id}`, 20, 15 * 60 * 1000);
+      if (!rl.allowed) {
+        return json({ error: `Too many QR codes requested. Try again in ${rl.retrySec}s.` }, 429);
+      }
+
       const now = new Date();
       const expires = new Date(now.getTime() + 90 * 1000).toISOString();
       const rawCode = generateToken(24);
@@ -697,6 +726,11 @@ export class AuthDO extends DurableObject {
 
     // POST /api/auth/qr-login/claim — Phone scans QR and instantly joins account fleet
     if (path === "/api/auth/qr-login/claim" && request.method === "POST") {
+      const ip = getClientIp(request);
+      const rl = this.consumeRateLimit(`qrclaim:ip:${ip}`, 20, 15 * 60 * 1000);
+      if (!rl.allowed) {
+        return json({ error: `Too many pairing attempts. Try again in ${rl.retrySec}s.` }, 429);
+      }
       let body;
       try {
         body = await request.json();
@@ -760,6 +794,11 @@ export class AuthDO extends DurableObject {
     if (path === "/api/auth/license" && request.method === "POST") {
       const session = await this.resolveSession(request);
       if (!session) return json({ error: "Unauthorized" }, 401);
+
+      const rl = this.consumeRateLimit(`license:${session.user.id}`, 10, 15 * 60 * 1000);
+      if (!rl.allowed) {
+        return json({ error: `Too many license attempts. Try again in ${rl.retrySec}s.` }, 429);
+      }
 
       let body;
       try {
@@ -919,8 +958,11 @@ export class AuthDO extends DurableObject {
       const endpoint = String(body.endpoint || "").trim();
       const p256dh = String(body.keys?.p256dh || body.p256dh || "").trim();
       const auth = String(body.keys?.auth || body.auth || "").trim();
-      if (!endpoint || !p256dh || !auth) {
+      if (!endpoint || !p256dh || !auth || p256dh.length > 256 || auth.length > 128) {
         return json({ error: "Incomplete push subscription payload." }, 400);
+      }
+      if (!isAllowedPushEndpoint(endpoint)) {
+        return json({ error: "Unsupported Web Push endpoint host." }, 400);
       }
       const nowIso = new Date().toISOString();
       this.sql.exec(
@@ -946,6 +988,10 @@ export class AuthDO extends DurableObject {
     if (path === "/api/push/test" && request.method === "POST") {
       const session = await this.resolveSession(request);
       if (!session) return json({ error: "Unauthorized" }, 401);
+      const rl = this.consumeRateLimit(`pushtest:${session.user.id}`, 15, 15 * 60 * 1000);
+      if (!rl.allowed) {
+        return json({ ok: false, error: `Too many test pushes. Try again in ${rl.retrySec}s.` }, 429);
+      }
       const subRows = this.sql
         .exec(
           `SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE device_id = ? AND user_id = ?`,
@@ -980,6 +1026,10 @@ export class AuthDO extends DurableObject {
     if (path === "/api/fleet/wake" && request.method === "POST") {
       const session = await this.resolveSession(request);
       if (!session) return json({ error: "Unauthorized" }, 401);
+      const rl = this.consumeRateLimit(`wake:${session.user.id}`, 30, 15 * 60 * 1000);
+      if (!rl.allowed) {
+        return json({ ok: false, error: `Too many wake pings. Try again in ${rl.retrySec}s.` }, 429);
+      }
       let body;
       try {
         body = await request.json();
@@ -1353,10 +1403,11 @@ export class FleetDO extends DurableObject {
     const tags = this.ctx.getTags(ws);
     const fromDeviceId = tags && tags.length > 0 ? tags[0] : null;
     if (!fromDeviceId) return;
+    if (typeof message !== "string" || message.length > MAX_WS_MESSAGE_BYTES) return;
 
     let msg;
     try {
-      msg = typeof message === "string" ? JSON.parse(message) : null;
+      msg = JSON.parse(message);
     } catch {
       return;
     }

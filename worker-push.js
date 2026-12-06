@@ -3,6 +3,28 @@
 
 const textEncoder = new TextEncoder();
 
+export function isAllowedPushEndpoint(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== "string" || rawUrl.length > 2048) return false;
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:" || parsed.port !== "" || parsed.username || parsed.password) {
+    return false;
+  }
+  const host = parsed.hostname.toLowerCase();
+  return (
+    host === "web.push.apple.com" ||
+    host.endsWith(".push.apple.com") ||
+    host === "fcm.googleapis.com" ||
+    host === "updates.push.services.mozilla.com" ||
+    host.endsWith(".push.services.mozilla.com") ||
+    host.endsWith(".notify.windows.com")
+  );
+}
+
 export function base64UrlEncode(bytes) {
   const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   let binary = "";
@@ -145,6 +167,9 @@ async function encryptPayloadAes128Gcm(plaintextBytes, uaPublicKeyB64, authSecre
 }
 
 export async function sendWebPush(subscription, payloadObj, env) {
+  if (!isAllowedPushEndpoint(subscription?.endpoint)) {
+    return { ok: false, status: 400, error: "Unsupported Web Push endpoint host." };
+  }
   const pubKey = (env.VAPID_PUBLIC_KEY || "").trim();
   const privJwk = (env.VAPID_PRIVATE_JWK || "").trim();
   const subject = (env.VAPID_SUBJECT || "mailto:john@dondlingergc.com").trim();
@@ -177,12 +202,11 @@ export async function sendWebPush(subscription, payloadObj, env) {
     return { ok: true, status: res.status, endpointHost };
   }
 
-  const errText = await res.text().catch(() => "");
   return {
     ok: false,
     status: res.status,
     endpointHost,
     expired: res.status === 404 || res.status === 410,
-    error: errText.slice(0, 200) || `Push service (${endpointHost}) returned HTTP ${res.status}`,
+    error: `Push service (${endpointHost}) returned HTTP ${res.status}`,
   };
 }
