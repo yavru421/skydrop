@@ -28,6 +28,7 @@ else
                     <span class="mini-tag">v3.0</span>
                 </div>
                 <div class="account-bar-actions">
+                    <button type="button" class="btn-acct-share" @onclick="ShareLoftLinkApp" title="Share LoftLink install link with a friend">↗ Share</button>
                     @if (Auth.IsAuthenticated && Auth.CurrentUser != null)
                     {
                         <span class="acct-pill">
@@ -119,7 +120,7 @@ else
                     <span>•</span>
                     <button type="button" class="footer-link-btn" @onclick='() => ActiveInfoModal = "terms"'>Terms &amp; Refunds</button>
                     <span>•</span>
-                    <a class="footer-link" href="https://app.gumroad.com/subscriptions" target="_blank" rel="noopener noreferrer">Manage Subscription</a>
+                    <a class="footer-link" href="https://gumroad.com/library" target="_blank" rel="noopener noreferrer">Manage Subscription</a>
                     <span>•</span>
                     <a class="footer-link" href="mailto:johndondlinger21@gmail.com?subject=LoftLink%20Support">Support</a>
                 </div>
@@ -148,13 +149,17 @@ else
                     {
                         <ul class="info-modal-list">
                             <li><strong>Free Tier:</strong> Quick Drop (1-on-1 Tunnel) is free and login-free. Persistent Device Fleet includes 3 GB/month free.</li>
-                            <li><strong>LoftLink Unlimited ($4/month or $29/year):</strong> Billed via Gumroad with automatic activation when using the same email (or via Gumroad license key). Cancel anytime at <a href="https://app.gumroad.com/subscriptions" target="_blank" rel="noopener noreferrer">app.gumroad.com/subscriptions</a>.</li>
+                            <li><strong>LoftLink Unlimited ($4/month or $29/year):</strong> Billed via Gumroad with automatic activation when using the same email (or via Gumroad license key). Cancel anytime in your <a href="https://gumroad.com/library" target="_blank" rel="noopener noreferrer">Gumroad Library</a>.</li>
                             <li><strong>30-Day Money-Back Guarantee &amp; Support:</strong> Covered by a 30-day refund policy. If something doesn't work on your setup, email <a href="mailto:johndondlinger21@gmail.com?subject=LoftLink%20Support">johndondlinger21@gmail.com</a> for fast help or a full refund.</li>
                             <li><strong>Acceptable Use:</strong> LoftLink is provided as-is for lawful personal and professional file transfers between your own devices or consenting peers.</li>
                         </ul>
                     }
                 </div>
             </div>
+        }
+        @if (!string.IsNullOrEmpty(ShareToast))
+        {
+            <div class="share-toast @(ShareToastIsError ? "share-toast-err" : "")" role="status">@ShareToast</div>
         }
     </div>
 }
@@ -170,6 +175,9 @@ else
     private ViewMode CurrentView { get; set; } = ViewMode.Gateway;
     private string? PendingQrLoginCode { get; set; }
     private string? ActiveInfoModal { get; set; }
+    private string? ShareToast { get; set; }
+    private bool ShareToastIsError { get; set; }
+    private CancellationTokenSource? _toastCts;
 
     protected override async Task OnInitializedAsync()
     {
@@ -264,6 +272,58 @@ else
     {
         await Auth.LogoutAsync();
         StateHasChanged();
+    }
+
+    private async Task ShareLoftLinkApp()
+    {
+        var shareUrl = NavManager.BaseUri.TrimEnd('/');
+        try
+        {
+            var res = await JSRuntime.InvokeAsync<string>(
+                "loftlinkShare.shareApp",
+                shareUrl,
+                "LoftLink — Direct Local Wi-Fi File Transfer",
+                "Beam photos, videos & multi-GB files directly between iPhone, Android & PC over local Wi-Fi — zero cloud storage. Open in Safari/Chrome and tap Add to Home Screen:"
+            );
+            if (res == "shared")
+            {
+                await ShowShareToastAsync("Shared LoftLink install link!");
+                try { await JSRuntime.InvokeVoidAsync("zlaInterop.sendTelemetry", new { event_type = "app_share", method = "web_share", view = "gateway" }); } catch { }
+            }
+            else if (res == "copied")
+            {
+                await ShowShareToastAsync("Install link copied — send it to a friend!");
+                try { await JSRuntime.InvokeVoidAsync("zlaInterop.sendTelemetry", new { event_type = "app_share", method = "clipboard", view = "gateway" }); } catch { }
+            }
+            else if (res == "failed")
+            {
+                await ShowShareToastAsync("Could not share or copy link.", isError: true);
+            }
+        }
+        catch
+        {
+            await ShowShareToastAsync("Could not open share sheet.", isError: true);
+        }
+    }
+
+    private async Task ShowShareToastAsync(string message, bool isError = false)
+    {
+        _toastCts?.Cancel();
+        _toastCts?.Dispose();
+        _toastCts = new CancellationTokenSource();
+        var token = _toastCts.Token;
+
+        ShareToast = message;
+        ShareToastIsError = isError;
+        StateHasChanged();
+
+        try
+        {
+            await Task.Delay(3200, token);
+            ShareToast = null;
+            StateHasChanged();
+        }
+        catch (TaskCanceledException) { }
     }
 
     private void SwitchToGateway()

@@ -35,8 +35,16 @@
                     <img src="icon.svg?v=20261206d" alt="" class="tunnel-logo-icon" />
                     <h1>Quick Drop</h1>
                 </div>
-                <button class="btn-help" @onclick="ToggleHelp" title="How to use">?</button>
+                <div class="header-right-actions">
+                    <button class="btn-share-tunnel" @onclick="ShareLoftLinkApp" title="Share LoftLink install link with a friend">↗ Share</button>
+                    <button class="btn-help" @onclick="ToggleHelp" title="How to use">?</button>
+                </div>
             </header>
+
+            @if (!string.IsNullOrEmpty(ShareNotice))
+            {
+                <div class="share-notice-banner">✅ @ShareNotice</div>
+            }
 
             @if (StagedFilesCount > 0)
             {
@@ -137,7 +145,14 @@
                 <div class="viral-fleet-promo">
                     <div class="viral-promo-eyebrow">⚡ DAILY IPHONE ↔ WINDOWS BRIDGE</div>
                     <div class="viral-promo-text">Move photos &amp; videos between your devices every day? Pair once for Push-to-Wake &amp; auto <strong>.HEIC → .JPG</strong>.</div>
-                    <a class="viral-promo-btn" href="/peers">Pair Your Own Fleet Free →</a>
+                    <div class="viral-promo-actions">
+                        <a class="viral-promo-btn" href="/peers">Pair Your Own Fleet Free →</a>
+                        <button type="button" class="viral-share-btn" @onclick="ShareLoftLinkApp">↗ Share LoftLink</button>
+                    </div>
+                    @if (!string.IsNullOrEmpty(ShareNotice))
+                    {
+                        <div class="viral-share-confirm">✅ @ShareNotice</div>
+                    }
                 </div>
 
                 <button class="btn-disconnect" @onclick="Disconnect">Disconnect</button>
@@ -490,6 +505,47 @@
         {
             await JSRuntime.InvokeVoidAsync("fileBridge.setupDropZone", "drop-zone");
             await JSRuntime.InvokeVoidAsync("fileBridge.setupFilePicker", "filePicker");
+        }
+    }
+
+    private string? ShareNotice { get; set; }
+
+    private async Task ShareLoftLinkApp()
+    {
+        var shareUrl = NavManager.BaseUri.TrimEnd('/');
+        try
+        {
+            var res = await JSRuntime.InvokeAsync<string>(
+                "loftlinkShare.shareApp",
+                shareUrl,
+                "LoftLink — Direct Local Wi-Fi File Transfer",
+                "Beam photos, videos & multi-GB files directly between iPhone, Android & PC over local Wi-Fi — zero cloud storage. Open in Safari/Chrome and tap Add to Home Screen:"
+            );
+            if (res == "shared")
+            {
+                ShareNotice = "Shared LoftLink install link!";
+                try { await JSRuntime.InvokeVoidAsync("zlaInterop.sendTelemetry", new { event_type = "app_share", method = "web_share", view = "tunnel" }); } catch { }
+            }
+            else if (res == "copied")
+            {
+                ShareNotice = "Install link copied — send it to a friend!";
+                try { await JSRuntime.InvokeVoidAsync("zlaInterop.sendTelemetry", new { event_type = "app_share", method = "clipboard", view = "tunnel" }); } catch { }
+            }
+            else if (res == "failed")
+            {
+                StatusErrorMessage = "Could not share or copy link.";
+            }
+            StateHasChanged();
+            if (!string.IsNullOrEmpty(ShareNotice))
+            {
+                await Task.Delay(3200);
+                ShareNotice = null;
+                StateHasChanged();
+            }
+        }
+        catch
+        {
+            StatusErrorMessage = "Could not open share sheet.";
         }
     }
 

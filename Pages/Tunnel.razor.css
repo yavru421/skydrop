@@ -52,6 +52,32 @@
     -webkit-text-fill-color: transparent;
 }
 
+.header-right-actions {
+    position: absolute;
+    right: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.btn-share-tunnel {
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.42);
+    color: #7dd3fc;
+    border-radius: 999px;
+    padding: 5px 10px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-share-tunnel:hover {
+    background: rgba(56, 189, 248, 0.24);
+    border-color: rgba(125, 211, 252, 0.65);
+    color: #e0f2fe;
+}
+
 .btn-help {
     background: rgba(255, 255, 255, 0.1);
     color: #8e8e93;
@@ -62,12 +88,23 @@
     font-size: 1.1rem;
     font-weight: bold;
     cursor: pointer;
-    position: absolute;
-    right: 0;
     display: flex;
     align-items: center;
     justify-content: center;
     transition: background 0.2s, color 0.2s;
+}
+
+.share-notice-banner {
+    width: 100%;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: rgba(52, 199, 89, 0.14);
+    border: 1px solid rgba(52, 199, 89, 0.4);
+    color: #86efac;
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-align: center;
+    box-sizing: border-box;
 }
 
 .btn-help:hover {
@@ -749,9 +786,16 @@
     color: #cbd5e1;
 }
 
+.viral-promo-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 4px;
+}
+
 .viral-promo-btn {
     display: inline-block;
-    margin-top: 2px;
     padding: 9px 14px;
     border-radius: 11px;
     background: linear-gradient(135deg, #2563eb, #0ea5e9);
@@ -763,6 +807,31 @@
 
 .viral-promo-btn:hover {
     filter: brightness(1.08);
+}
+
+.viral-share-btn {
+    padding: 9px 14px;
+    border-radius: 11px;
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.42);
+    color: #7dd3fc;
+    font-size: 0.84rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.viral-share-btn:hover {
+    background: rgba(56, 189, 248, 0.24);
+    border-color: rgba(125, 211, 252, 0.65);
+    color: #e0f2fe;
+}
+
+.viral-share-confirm {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #86efac;
+    margin-top: 2px;
 }
 
 

@@ -121,6 +121,39 @@
     border-color: rgba(255, 255, 255, 0.24);
 }
 
+.btn-share-app {
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.42);
+    color: #7dd3fc;
+    border-radius: 10px;
+    padding: 7px 12px;
+    font-size: 0.84rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.btn-share-app:hover {
+    background: rgba(56, 189, 248, 0.24);
+    border-color: rgba(125, 211, 252, 0.65);
+    color: #e0f2fe;
+}
+
+.btn-share-app:active {
+    transform: scale(0.97);
+}
+
+.auth-share-row {
+    margin-top: 0.85rem;
+    display: flex;
+    justify-content: center;
+}
+
+.btn-share-auth {
+    width: 100%;
+    padding: 9px 14px;
+}
+
 .btn-sm {
     padding: 5px 10px;
     font-size: 0.78rem;

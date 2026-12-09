@@ -26,6 +26,7 @@
                     <button class="btn-ghost btn-sm" @onclick="OpenAccountModal" title="Account settings, password &amp; billing">⚙️ Account</button>
                     <button class="btn-ghost btn-sm" @onclick="HandleLogout">Sign Out</button>
                 }
+                <button class="btn-share-app btn-sm" @onclick="ShareLoftLinkApp" title="Share LoftLink install link with a friend">↗ Share</button>
                 <button class="btn-ghost btn-sm" @onclick="() => ShowHelpModal = true" title="iPhone Push Setup &amp; Help">?</button>
             </div>
         </header>
@@ -139,6 +140,11 @@
                         Forgot password? <a href="mailto:johndondlinger21@gmail.com?subject=LoftLink%20Password%20Reset">Email support</a> for recovery.
                     </div>
                 }
+                <div class="auth-share-row">
+                    <button type="button" class="btn-share-app btn-share-auth" @onclick="ShareLoftLinkApp">
+                        ↗ Share LoftLink with a Friend
+                    </button>
+                </div>
             </div>
         }
         else
@@ -645,7 +651,7 @@
                 </ol>
 
                 <div class="modal-footer-links">
-                    <a href="https://app.gumroad.com/subscriptions" target="_blank" rel="noopener noreferrer">Manage Subscription</a>
+                    <a href="https://gumroad.com/library" target="_blank" rel="noopener noreferrer">Manage Subscription</a>
                     <span>•</span>
                     <a href="mailto:johndondlinger21@gmail.com?subject=LoftLink%20Support">Email Support</a>
                 </div>
@@ -685,7 +691,7 @@
                                 <a class="btn-upgrade" href="@Auth.CheckoutUrl" target="_blank" rel="noopener noreferrer">⚡ $4/mo</a>
                                 <a class="btn-upgrade-annual" href="@Auth.AnnualCheckoutUrl" target="_blank" rel="noopener noreferrer">🔥 $29/yr (Save 40%)</a>
                             }
-                            <a class="btn-chip-muted btn-link-chip" href="https://app.gumroad.com/subscriptions" target="_blank" rel="noopener noreferrer">Manage / Cancel on Gumroad ↗</a>
+                            <a class="btn-chip-muted btn-link-chip" href="https://gumroad.com/library" target="_blank" rel="noopener noreferrer">Manage / Cancel on Gumroad ↗</a>
                         </div>
                     </div>
                 </div>
@@ -1430,6 +1436,40 @@
         else
         {
             AccountModalError = res.Error ?? "Could not delete account.";
+        }
+    }
+
+    private async Task ShareLoftLinkApp()
+    {
+        var shareUrl = NavManager.BaseUri.TrimEnd('/');
+        try
+        {
+            var res = await JSRuntime.InvokeAsync<string>(
+                "loftlinkShare.shareApp",
+                shareUrl,
+                "LoftLink — Direct Local Wi-Fi File Transfer",
+                "Beam photos, videos & multi-GB files directly between iPhone, Android & PC over local Wi-Fi — zero cloud storage. Open in Safari/Chrome and tap Add to Home Screen:"
+            );
+            if (res == "shared")
+            {
+                ErrorMessage = null;
+                SuccessMessage = "Shared LoftLink install link!";
+                try { await JSRuntime.InvokeVoidAsync("zlaInterop.sendTelemetry", new { event_type = "app_share", method = "web_share", view = "fleet" }); } catch { }
+            }
+            else if (res == "copied")
+            {
+                ErrorMessage = null;
+                SuccessMessage = "Install link copied — send it to a friend!";
+                try { await JSRuntime.InvokeVoidAsync("zlaInterop.sendTelemetry", new { event_type = "app_share", method = "clipboard", view = "fleet" }); } catch { }
+            }
+            else if (res == "failed")
+            {
+                ErrorMessage = "Could not share or copy link.";
+            }
+        }
+        catch
+        {
+            ErrorMessage = "Could not open share sheet.";
         }
     }
 

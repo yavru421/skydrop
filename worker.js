@@ -12,10 +12,12 @@ import {
   verifyPassword,
 } from "./worker-crypto.js";
 import { generateVapidKeyPair, isAllowedPushEndpoint, sendWebPush } from "./worker-push.js";
+import { handleSeoRoute } from "./worker-seo.js";
 
 const DEFAULT_FREE_QUOTA_BYTES = 3 * 1024 * 1024 * 1024; // 3 GB / month
 const MAX_DEVICES_PER_USER = 15;
 const MAX_WS_MESSAGE_BYTES = 32 * 1024; // 32 KB signaling cap
+const LOFTLINK_BUILD = "20261209-154600";
 
 function json(data, status = 200, extraHeaders = {}) {
   const headers = new Headers({
@@ -78,6 +80,7 @@ const ALLOWED_TELEMETRY_EVENTS = new Set([
   "multipeer_receiver_scan",
   "multipeer_download_started",
   "fleet_transfer_complete",
+  "app_share",
 ]);
 
 function isAllowedBrowserOrigin(request) {
@@ -1726,7 +1729,43 @@ export default {
       }
     }
 
-    // 6. Default: Serve Blazor WASM SPA assets
-    return await env.ASSETS.fetch(request);
+    // 5b. Edge Build Version endpoint (drives PWA forced cache-nuke & auto-reload)
+    if (url.pathname === "/api/version" && request.method === "GET") {
+      return json(
+        { version: LOFTLINK_BUILD, brand: "LoftLink" },
+        200,
+        { "Cache-Control": "no-cache, no-store, must-revalidate" }
+      );
+    }
+
+    // 5c. Edge-rendered SEO landing pages, sitemap.xml & robots.txt
+    if (request.method === "GET" || request.method === "HEAD") {
+      const seoRes = handleSeoRoute(url.pathname);
+      if (seoRes) return seoRes;
+    }
+
+    // 6. Default: Serve Blazor WASM SPA assets (no-store on shell & SW so PWA updates land immediately)
+    const assetRes = await env.ASSETS.fetch(request);
+    const p = url.pathname;
+    if (
+      p === "/" ||
+      p === "/index.html" ||
+      p === "/peers" ||
+      p === "/multipeer" ||
+      p === "/tunnel" ||
+      p === "/service-worker.js" ||
+      p === "/service-worker-assets.js" ||
+      p === "/manifest.webmanifest" ||
+      p === "/skydrop.styles.css"
+    ) {
+      const headers = new Headers(assetRes.headers);
+      headers.set("Cache-Control", "no-cache, no-store, must-revalidate");
+      return new Response(assetRes.body, {
+        status: assetRes.status,
+        statusText: assetRes.statusText,
+        headers,
+      });
+    }
+    return assetRes;
   },
 };

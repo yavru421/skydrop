@@ -3,6 +3,11 @@
 self.importScripts('./service-worker-assets.js');
 self.addEventListener('install', event => event.waitUntil(onInstall(event)));
 self.addEventListener('activate', event => event.waitUntil(onActivate(event)));
+self.addEventListener('message', event => {
+    if (event.data && event.data.type === 'SKIP_WAITING') {
+        self.skipWaiting();
+    }
+});
 self.addEventListener('fetch', event => {
     const url = new URL(event.request.url);
     if (event.request.method === 'POST' && url.pathname === '/share-target') {
@@ -118,7 +123,10 @@ async function onFetch(event) {
         || url.pathname === '/'
         || url.pathname.startsWith('/js/')
         || url.pathname.startsWith('/css/')
-        || url.pathname === '/index.html';
+        || url.pathname === '/index.html'
+        || url.pathname === '/skydrop.styles.css'
+        || url.pathname === '/_framework/dotnet.js'
+        || url.pathname === '/_framework/blazor.webassembly.js';
 
     if (preferNetwork) {
         try {
